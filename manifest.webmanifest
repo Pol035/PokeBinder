@@ -1,0 +1,9 @@
+{
+  "name": "PokéBinder",
+  "short_name": "PokéBinder",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "background_color": "#fff8fd",
+  "theme_color": "#a855f7",
+  "icons": []
+}
