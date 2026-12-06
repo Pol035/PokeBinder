@@ -1,0 +1,1 @@
+PokéBinder 2.0 preview deployment check.
