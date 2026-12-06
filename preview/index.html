@@ -234,8 +234,9 @@ async function lookupAutomatically(queries){
   const card=document.createElement('div');card.className='match-card';
   const img=document.createElement('img');img.alt='Imagen de '+(c.name||'carta Pokémon');img.loading='lazy';
   if(c.image){
-   const base=c.image.replace(/\\/$/,'');
-   const choices=/\\.(webp|png|jpe?g)(\\?|$)/i.test(base)?[base]:[base+'/low.webp',base+'/high.webp',base];
+   const base=c.image.endsWith('/')?c.image.slice(0,-1):c.image;
+   const hasImageExtension=/\.(webp|png|jpe?g)(\?|$)/i.test(base);
+   const choices=hasImageExtension?[base]:[base+'/low.webp',base+'/high.webp',base];
    let attempt=0;img.onerror=()=>{attempt++;if(attempt<choices.length)img.src=choices[attempt];else{img.style.display='none'}};
    img.src=choices[0];
   }else{img.style.display='none'}
