@@ -33,6 +33,9 @@ input,select{width:100%;padding:12px;border:1px solid #dfcbe5;border-radius:11px
 <header><h1>PokéBinder</h1><p>Tu colección Pokémon, organizada carta a carta ✨</p></header>
 <main>
 <section class="panel">
+<h2>Empieza en 3 pasos</h2><p class="note">1. Haz una foto clara. 2. Comprueba los datos. 3. Guarda la carta. PokéBinder está pensado solo para cartas del Juego de Cartas Coleccionables Pokémon.</p>
+</section>
+<section class="panel">
 <h2>1. Añadir una carta</h2>
 <div class="row">
 <label class="button pink" for="photo">📷 Hacer foto / elegir imagen</label>
@@ -57,8 +60,9 @@ input,select{width:100%;padding:12px;border:1px solid #dfcbe5;border-radius:11px
 <div class="row" style="margin-top:12px">
 <div class="field"><label>Orden evolutivo</label><select id="stage"><option value="0">Primera fase</option><option value="1">Segunda fase</option><option value="2">Tercera fase</option><option value="3">Otra / especial</option></select></div>
 <div class="field"><label>Posición automática</label><input id="position" type="number" min="1" max="1080" placeholder="Se calcula automáticamente" readonly></div>
-<div class="field"><label>Idioma</label><select id="lang"><option value="es" selected>Español</option><option value="en">Inglés</option><option value="ja">Japonés</option></select></div>
+<div class="field"><label>Idioma de la carta</label><select id="lang"><option value="es" selected>Español</option><option value="en">Inglés</option><option value="ja">Japonés</option><option value="ko">Coreano</option><option value="fr">Francés</option><option value="de">Alemán</option><option value="it">Italiano</option><option value="pt">Portugués</option><option value="zh-cn">Chino simplificado</option><option value="zh-tw">Chino tradicional</option><option value="th">Tailandés</option><option value="id">Indonesio</option></select></div>
 </div>
+<div class="row" style="margin-top:12px"><div class="field"><label>Clase de carta</label><select id="cardType"><option value="Pokémon">Pokémon</option><option value="Entrenador · Objeto">Entrenador · Objeto</option><option value="Entrenador · Partidario">Entrenador · Partidario</option><option value="Entrenador · Estadio">Entrenador · Estadio</option><option value="Entrenador · Herramienta Pokémon">Entrenador · Herramienta Pokémon</option><option value="Energía básica">Energía básica</option><option value="Energía especial">Energía especial</option><option value="Sin confirmar">Sin confirmar</option></select></div><div class="field"><label>Efecto / texto de la carta</label><input id="effect" placeholder="Puedes copiar aquí el efecto"></div></div>
 <div class="row" style="margin-top:12px">
 <button id="lookup" class="secondary">Buscar datos de la carta</button>
 <button id="suggestPosition" class="secondary">Calcular posición</button>
@@ -99,7 +103,7 @@ input,select{width:100%;padding:12px;border:1px solid #dfcbe5;border-radius:11px
 <section class="panel">
 <h2>Cartas guardadas</h2><div id="cards"><p class="note">Todavía no has guardado cartas.</p></div>
 </section>
-<p class="note">Tus cartas se guardan en este dispositivo. La búsqueda online necesita conexión. La lectura automática puede equivocarse, especialmente con texto japonés; revisa nombre, expansión y número antes de guardar. Para instalarla como app, publica la carpeta en un alojamiento HTTPS y abre la dirección con Chrome; entonces aparecerá la opción «Instalar aplicación».</p>
+<p class="note">Tus cartas se guardan en este dispositivo. La búsqueda online necesita conexión. El lector OCR usa el idioma que selecciones; si no está disponible en el servicio de lectura, la detección puede fallar. El catálogo online puede no tener todas las expansiones o idiomas. Revisa los datos antes de guardar. Para instalarla como app, publica la carpeta en un alojamiento HTTPS y abre la dirección con Chrome; entonces aparecerá la opción «Instalar aplicación».</p>
 </main>
 <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
 <script>
@@ -149,7 +153,7 @@ function render(){
  cards.slice().sort((a,b)=>a.position-b.position).forEach(c=>{
   const d=document.createElement('div');d.className='listitem';
   const info=document.createElement('div');const copies=cards.filter(x=>x.key===c.key).length;
-  info.innerHTML=`<b>${escapeHtml(c.name)}${copies>1?' · '+copies+' copias':''}</b><div class="note">${escapeHtml(c.family||c.name)} · ${escapeHtml(c.variant||'Normal')} · ${escapeHtml(c.set||'Sin expansión')} · ${escapeHtml(c.number||'Sin número')} · Posición ${c.position}</div>`;
+  info.innerHTML=`<b>${escapeHtml(c.name)}${copies>1?' · '+copies+' copias':''}</b><div class="note">${escapeHtml(c.family||c.name)} · ${escapeHtml(c.variant||'Normal')} · ${escapeHtml(c.set||'Sin expansión')} · ${escapeHtml(c.number||'Sin número')} · ${escapeHtml(c.cardType||'Tipo sin confirmar')} · Posición ${c.position}${c.effect?' · Efecto: '+escapeHtml(c.effect):''}</div>`;
   const del=document.createElement('button');del.className='secondary';del.textContent='Quitar';del.onclick=()=>{cards=cards.filter(x=>x.id!==c.id);persist()};
   d.append(info,del);list.append(d)
  })
@@ -172,7 +176,7 @@ async function findCardMatches(query,lang){
  const data=await r.json();return Array.isArray(data)?data.slice(0,8):[];
 }
 async function lookupAutomatically(queries){
- const lang=$('lang').value;let all=[];const langs=[...new Set([lang,'en','es','ja'])];
+ const lang=$('lang').value;let all=[];const langs=[...new Set([lang,'en','es'])];
  for(const q of queries.slice(0,4)){
   if(q.length<3)continue;
   for(const l of langs){try{const found=await findCardMatches(q,l);all.push(...found);if(found.length)break}catch(e){}}
@@ -191,7 +195,8 @@ $('scan').onclick=async()=>{
  if(!imageFile)return;$('scan').disabled=true;$('status').textContent='Preparando la foto y leyendo el texto…';$('matches').textContent='';
  try{
   if(!window.Tesseract)throw new Error('OCR no disponible');
-  const result=await Tesseract.recognize(imageFile,'eng+spa',{logger:m=>{if(m.status)$('status').textContent='Leyendo carta: '+m.status+(m.progress?' · '+Math.round(m.progress*100)+'%':'')}});
+  const ocrLang={es:'spa',en:'eng',ja:'jpn',ko:'kor',fr:'fra',de:'deu',it:'ita',pt:'por','zh-cn':'chi_sim','zh-tw':'chi_tra',th:'tha',id:'ind'}[$('lang').value]||'eng';
+  const result=await Tesseract.recognize(imageFile,ocrLang,{logger:m=>{if(m.status)$('status').textContent='Leyendo carta: '+m.status+(m.progress?' · '+Math.round(m.progress*100)+'%':'')}});
   const lines=result.data.text.split(/\n/).map(cleanOcrLine).filter(x=>x.length>2);
   const number=lines.find(x=>/\b\d{1,3}\s*\/\s*\d{1,3}\b/.test(x));
   if(number){const m=number.match(/\d{1,3}\s*\/\s*\d{1,3}/);if(m)$('cardNo').value=m[0].replace(/\s/g,'')}
@@ -221,14 +226,14 @@ $('save').onclick=()=>{
    $('matches').textContent='No se ha guardado: ya tienes una carta coincidente en la posición '+duplicate.position+'.';
    return;
  }
- const entry={id:Date.now()+Math.random(),name,set,number,position:1,lang:$('lang').value,key,family,variant:$('variant').value,stageOrder:Number($('stage').value)};
+ const entry={id:Date.now()+Math.random(),name,set,number,position:1,lang:$('lang').value,key,family,variant:$('variant').value,stageOrder:Number($('stage').value),cardType:$('cardType').value,effect:$('effect').value.trim()};
  cards.push(entry);
  const sorted=recalculatePositions();
  if(sorted.length>1080){cards=cards.filter(c=>c.id!==entry.id);alert('El álbum ya tiene 1.080 posiciones. No se puede añadir otra carta.');return}
  persist();
  const pos=entry.position,face=Math.floor((pos-1)/9)+1,slot=((pos-1)%9)+1;
  $('matches').textContent=(duplicate?'Segunda copia guardada. ':'Carta guardada. ')+`Posición automática: ${pos} · Cara ${face} · Hueco ${slot}.`;
- $('cardName').value='';$('setName').value='';$('cardNo').value='';$('family').value='';$('variant').value='Normal';$('stage').value='0';$('position').value='';$('photo').value='';$('preview').style.display='none';imageFile=null;
+ $('cardName').value='';$('setName').value='';$('cardNo').value='';$('family').value='';$('variant').value='Normal';$('stage').value='0';$('position').value='';$('effect').value='';$('cardType').value='Pokémon';$('photo').value='';$('preview').style.display='none';imageFile=null;
 };
 $('checkAuth').onclick=()=>{
  const vals=[$('authData').value,$('authFont').value,$('authPrint').value,$('authHolo').value].filter(v=>v!=='unknown'&&v!=='na');
