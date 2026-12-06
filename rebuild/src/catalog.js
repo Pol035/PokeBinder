@@ -16,7 +16,7 @@ export async function searchCards(name,language='es',number=''){
  const unique=new Map();
  for(const c of all){const key=c.id||c.name+'-'+c.localId;if(!unique.has(key))unique.set(key,c)}
  let list=[...unique.values()];
- if(number){const n=number.toLowerCase().replace(/\s/g,'');list.sort((a,b)=>Number(String(b.localId||'').toLowerCase()===n)-Number(String(a.localId||'').toLowerCase()===n))}
+ if(number){const n=number.toLowerCase().replace(/\s/g,'').split('/')[0].replace(/^0+(?=\d)/,'');list.sort((a,b)=>{const an=String(a.localId||'').toLowerCase().replace(/^0+(?=\d)/,'');const bn=String(b.localId||'').toLowerCase().replace(/^0+(?=\d)/,'');return Number(bn===n)-Number(an===n)})}
  return list.slice(0,18);
 }
 export async function getCardDetails(card){
