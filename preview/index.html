@@ -26,6 +26,12 @@ input,select{width:100%;padding:12px;border:1px solid #dfcbe5;border-radius:11px
 .stats{display:flex;gap:12px;flex-wrap:wrap}.stat{background:#fff1f8;border-radius:12px;padding:10px 14px;min-width:110px}.stat b{display:block;font-size:22px}
 .listitem{display:flex;justify-content:space-between;gap:10px;border-bottom:1px solid #f1e8f3;padding:10px 0}.listitem:last-child{border:0}
 .note{font-size:13px;color:var(--muted);line-height:1.45}.warn{color:#a33b55;font-weight:650}
+.match-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:10px;margin-top:12px}
+.match-card{display:flex;flex-direction:column;align-items:center;text-align:center;gap:7px;padding:10px;border:1px solid #e8d7ed;border-radius:14px;background:#fff;min-width:0}
+.match-card img{width:100%;max-width:125px;height:165px;object-fit:contain;border-radius:8px;background:#f8f2fa}
+.match-card .match-name{font-weight:700;font-size:14px;line-height:1.25}
+.match-card .match-meta{font-size:12px;color:var(--muted);line-height:1.35}
+.match-card button{width:100%;margin-top:auto}
 @media(max-width:600px){.grid{grid-template-columns:repeat(6,minmax(0,1fr))}.slot{font-size:9px}}
 </style>
 </head>
@@ -222,18 +228,29 @@ async function lookupAutomatically(queries){
     (cardNo&&normalizeCardName(c.localId)===cardNo?1.5:0);
   return score(b)-score(a);
  });
- $('matches').innerHTML='<b>Revisa las sugerencias: ya no elegiremos un nombre automáticamente.</b><p class="note">Pulsa solo la carta cuyo nombre, expansión y número coincidan con tu carta física.</p>';
+ $('matches').innerHTML='<b>Revisa las sugerencias: ya no elegiremos un nombre automáticamente.</b><p class="note">Ahora puedes comparar las fotos. Pulsa «Elegir esta carta» solo si coincide con tu carta física.</p>';
+ const matchGrid=document.createElement('div');matchGrid.className='match-grid';
  unique.slice(0,8).forEach(c=>{
-  const b=document.createElement('button');
-  b.className='secondary';b.style.margin='6px 6px 0 0';
-  b.textContent=`${c.name} · ${c.set?.name||'Expansión desconocida'} · ${c.localId||'s/n'}`;
-  b.onclick=()=>{
+  const card=document.createElement('div');card.className='match-card';
+  const img=document.createElement('img');img.alt='Imagen de '+(c.name||'carta Pokémon');img.loading='lazy';
+  if(c.image){
+   const base=c.image.replace(/\\/$/,'');
+   const choices=/\\.(webp|png|jpe?g)(\\?|$)/i.test(base)?[base]:[base+'/low.webp',base+'/high.webp',base];
+   let attempt=0;img.onerror=()=>{attempt++;if(attempt<choices.length)img.src=choices[attempt];else{img.style.display='none'}};
+   img.src=choices[0];
+  }else{img.style.display='none'}
+  const title=document.createElement('div');title.className='match-name';title.textContent=c.name||'Nombre desconocido';
+  const meta=document.createElement('div');meta.className='match-meta';meta.textContent=(c.set?.name||'Expansión desconocida')+' · '+(c.localId||'Sin número');
+  const choose=document.createElement('button');choose.textContent='Elegir esta carta';
+  choose.onclick=()=>{
    fillFromCard(c);
-   $('matches').textContent='Has seleccionado '+c.name+'. Comprueba que coincide con la carta física antes de guardarla.';
+   $('matches').innerHTML='';
+   $('matches').append('Has seleccionado '+c.name+'. Comprueba que coincide con la carta física antes de guardarla.');
    $('status').textContent='Coincidencia seleccionada manualmente. Revisa todos los datos.';
   };
-  $('matches').appendChild(b);
+  card.append(img,title,meta,choose);matchGrid.appendChild(card);
  });
+ $('matches').appendChild(matchGrid);
  $('status').textContent='Lectura terminada. Se muestran posibles coincidencias; elige la correcta para evitar nombres incorrectos.';
 }
 $('scan').onclick=async()=>{
