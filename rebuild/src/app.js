@@ -12,13 +12,13 @@ function fill(data){for(const k of fields)if(data[k]!==undefined&&$(k))$(k).valu
 function safe(s){return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
 function stageNumber(s){const v=String(s||'').toLowerCase();if(/stage\s*2|fase\s*2|stufe\s*2|fase final/.test(v))return 2;if(/stage\s*1|fase\s*1|stufe\s*1/.test(v))return 1;if(/basic|básic|basico/.test(v))return 0;return Number(s)||0}
 function variantRank(s){const v=String(s||'Normal').toLowerCase().replace(/[\s_-]/g,'');const i=VARIANT_ORDER.indexOf(v);return i<0?VARIANT_ORDER.length:i}
-function familyKey(c){return String(c.family||c.name||'').trim().toLocaleLowerCase()}
+function familyKey(c,list=collection){let parent=String(c.family||'').trim();if(!parent)return String(c.name||'').trim().toLocaleLowerCase();const seen=new Set();while(parent&&!seen.has(parent.toLocaleLowerCase())){const key=parent.toLocaleLowerCase();seen.add(key);const parentCard=list.find(x=>String(x.name||'').trim().toLocaleLowerCase()===key);if(parentCard&&parentCard.family){parent=String(parentCard.family).trim();continue}return key}return String(c.name||'').trim().toLocaleLowerCase()}
 function orderedCards(list){
  const familyOrder=new Map();
- list.forEach(c=>{const f=familyKey(c);if(!familyOrder.has(f))familyOrder.set(f,familyOrder.size)});
+ list.forEach(c=>{const f=familyKey(c,list);if(!familyOrder.has(f))familyOrder.set(f,familyOrder.size)});
  return list.slice().sort((a,b)=>{
   const va=variantRank(a.variant),vb=variantRank(b.variant);if(va!==vb)return va-vb;
-  const fa=familyKey(a),fb=familyKey(b);if(familyOrder.get(fa)!==familyOrder.get(fb))return familyOrder.get(fa)-familyOrder.get(fb);
+  const fa=familyKey(a,list),fb=familyKey(b,list);if(familyOrder.get(fa)!==familyOrder.get(fb))return familyOrder.get(fa)-familyOrder.get(fb);
   const sa=stageNumber(a.stageOrder??a.stage),sb=stageNumber(b.stageOrder??b.stage);if(sa!==sb)return sa-sb;
   return String(a.name||'').localeCompare(String(b.name||''),'es');
  });
@@ -81,6 +81,7 @@ $('collection').addEventListener('click',e=>{const btn=e.target.closest('[data-r
 $('go').addEventListener('click',()=>{const p=Number(value('jump'));if(!Number.isInteger(p)||p<1||p>1080){status('Escribe una posición entre 1 y 1080.');return}const el=$('album').children[p-1];el.scrollIntoView({behavior:'smooth',block:'center'});el.classList.add('active');setTimeout(()=>el.classList.remove('active'),1800)});
 $('export').addEventListener('click',()=>exportCollection(collection));
 $('import').addEventListener('change',async e=>{const file=e.target.files?.[0];if(!file)return;try{const imported=await importCollection(file);collection=imported.map(c=>({...c,stageOrder:c.stageOrder??stageNumber(c.stage)}));persist();status('Copia importada correctamente.')}catch(err){status('No se pudo importar: '+err.message)}e.target.value=''});
+for(const id of ['name','family','variant','stage'])$(id).addEventListener('input',()=>{if(value('name'))previewPosition()});
 $('name').addEventListener('keydown',e=>{if(e.key==='Enter')lookup()});
 const lookupButton=document.createElement('button');lookupButton.className='secondary';lookupButton.textContent='Buscar por nombre';lookupButton.addEventListener('click',()=>lookup());$('name').parentElement.appendChild(lookupButton);
 renderCollection();
