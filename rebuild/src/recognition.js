@@ -48,13 +48,13 @@ function crop(file,box,scale=2){
  });
 }
 function tidy(text){
- return String(text||'').replace(/[|]/g,'I').replace(/[\\t ]+/g,' ').replace(/\\n{3,}/g,'\\n\\n').trim();
+ return String(text||'').replace(/[|]/g,'I').replace(/[\t ]+/g,' ').replace(/\n{3,}/g,'\n\n').trim();
 }
 function detectScript(text){
- if(/[\\uAC00-\\uD7AF]/.test(text))return 'ko';
- if(/[\\u3040-\\u30ff]/.test(text))return 'ja';
- if(/[\\u0E00-\\u0E7F]/.test(text))return 'th';
- if(/[\\u4E00-\\u9FFF]/.test(text))return 'zh-cn';
+ if(/[\uAC00-\uD7AF]/.test(text))return 'ko';
+ if(/[\u3040-\u30ff]/.test(text))return 'ja';
+ if(/[\u0E00-\u0E7F]/.test(text))return 'th';
+ if(/[\u4E00-\u9FFF]/.test(text))return 'zh-cn';
  return '';
 }
 export async function readCard(file,language,onProgress=()=>{}){
@@ -78,16 +78,16 @@ export async function readCard(file,language,onProgress=()=>{}){
  const detectedLanguage=script||selected;
  return {...output,detectedLanguage,languageWasGuessed:language==='auto'&&!script};
 }
-const NOISE=/^(pokemon|pok[eé]mon|basic|stage\\s*[123]|fase\\s*[123]|stufe\\s*[123]|hp\\s*\\d*|ps\\s*\\d*|weakness|resistance|retreat|debilidad|resistencia|retirada|illustrator|illus\\.?|no\\.?|n[ºo]\\.?|\\d+)$/i;
+const NOISE=/^(pokemon|pok[eé]mon|basic|stage\s*[123]|fase\s*[123]|stufe\s*[123]|hp\s*\d*|ps\s*\d*|weakness|resistance|retreat|debilidad|resistencia|retirada|illustrator|illus\.?|no\.?|n[ºo]\.?|\d+)$/i;
 export function extractName(text){
- const lines=String(text||'').split(/\\n/).map(x=>x.replace(/[|]/g,'I').replace(/[^\\p{L}\\p{N}'’ .\\-:]/gu,' ').replace(/\\s+/g,' ').trim()).filter(Boolean);
+ const lines=String(text||'').split(/\n/).map(x=>x.replace(/[|]/g,'I').replace(/[^\p{L}\p{N}'’ .\-:]/gu,' ').replace(/\s+/g,' ').trim()).filter(Boolean);
  const ranked=lines.map((line,index)=>{
-  const words=line.split(/\\s+/),letters=(line.match(/[\\p{L}]/gu)||[]).length,digits=(line.match(/\\d/g)||[]).length;
+  const words=line.split(/\s+/),letters=(line.match(/[\p{L}]/gu)||[]).length,digits=(line.match(/\d/g)||[]).length;
   let score=letters*2+Math.min(words.length,3)*2-digits*3;
   if(NOISE.test(line))score-=100;
   if(words.length>7)score-=20;
   if(/[.!?]/.test(line))score-=5;
-  if(/\\b(attack|ability|damage|weakness|resistance|retreat|debilidad|resistencia|ataque|habilidad)\\b/i.test(line))score-=18;
+  if(/\b(attack|ability|damage|weakness|resistance|retreat|debilidad|resistencia|ataque|habilidad)\b/i.test(line))score-=18;
   return {line,index,score};
  }).filter(x=>x.score>3).sort((a,b)=>b.score-a.score||a.index-b.index);
  return ranked[0]?.line||'';
@@ -95,10 +95,10 @@ export function extractName(text){
 export function extractNumber(text){
  const source=String(text||'').toUpperCase().replace(/[ＯО]/g,'0').replace(/[IL|]/g,'1');
  const patterns=[
-  /\\b(\\d{1,4}\\s*\\/\\s*\\d{1,4})\\b/,
-  /\\b((?:TG|SVP|SWSH|SM|XY|BW|DP|HGSS|PR|RC|GG|SV)\\s*\\d{1,4}[A-Z]?)\\b/,
-  /\\b(\\d{1,4}[A-Z]?)\\s*\\/\\s*(\\d{1,4})\\b/
+  /\b(\d{1,4}\s*\/\s*\d{1,4})\b/,
+  /\b((?:TG|SVP|SWSH|SM|XY|BW|DP|HGSS|PR|RC|GG|SV)\s*\d{1,4}[A-Z]?)\b/,
+  /\b(\d{1,4}[A-Z]?)\s*\/\s*(\d{1,4})\b/
  ];
- for(const re of patterns){const m=source.match(re);if(m)return m[0].replace(/\\s/g,'')}
+ for(const re of patterns){const m=source.match(re);if(m)return m[0].replace(/\s/g,'')}
  return '';
 }
