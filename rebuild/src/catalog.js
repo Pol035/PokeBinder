@@ -46,6 +46,9 @@ export async function getCardDetails(card){
  return card;
 }
 function guessVariant(card){
+ const original=String(card.name||'');
+ if(/\\bex\\b/.test(original))return 'ex';
+ if(/\\bEX\\b/.test(original))return 'EX';
  const text=[card.name,card.suffix,card.rarity].filter(Boolean).join(' ').toUpperCase();
  const tests=[
   ['VMAX',/\bVMAX\b/],['VSTAR',/\bVSTAR\b/],['V-UNION',/V-UNION/],
@@ -88,6 +91,6 @@ export function detailsToFields(card){
   name:card.name||'',set:card.set?.name||'',number:card.localId||'',
   rarity:card.rarity||'',variant:guessVariant(card),stage,
   family:evolve,kind:kindOf(card),effect:[...new Set(effects)].join('\n\n'),
-  language:card.__lang||''
+  languageCode:card.__lang||''
  };
 }
