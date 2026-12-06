@@ -47,8 +47,8 @@ export async function getCardDetails(card){
 }
 function guessVariant(card){
  const original=String(card.name||'');
- if(/\\bex\\b/.test(original))return 'ex';
- if(/\\bEX\\b/.test(original))return 'EX';
+ if(/\bex\b/.test(original))return 'ex';
+ if(/\bEX\b/.test(original))return 'EX';
  const text=[card.name,card.suffix,card.rarity].filter(Boolean).join(' ').toUpperCase();
  const tests=[
   ['VMAX',/\bVMAX\b/],['VSTAR',/\bVSTAR\b/],['V-UNION',/V-UNION/],
