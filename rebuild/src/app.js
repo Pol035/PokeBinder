@@ -4,7 +4,7 @@ import {loadCollection,saveCollection,exportCollection,importCollection} from '.
 
 const $=id=>document.getElementById(id);
 let photo=null,collection=loadCollection(),matches=[];
-const fields=['name','set','number','rarity','variant','stage','family','kind','effect'];
+const fields=['name','set','number','rarity','variant','stage','family','kind','effect','languageCode'];
 const VARIANT_ORDER=['normal','ex','gx','v','vmax','vstar','radiante','shiny','rainbow','promo','otras'];
 function status(s){$('progress').textContent=s}
 function value(id){return $(id).value.trim()}
@@ -35,7 +35,7 @@ function previewPosition(){
  status('Posición prevista: '+pos+' · Página '+page+' · Hueco '+slot+'. Se confirmará al guardar.');
 }
 $('photo').addEventListener('change',e=>{photo=e.target.files?.[0]||null;$('recognize').disabled=!photo;if(photo){$('preview').src=URL.createObjectURL(photo);$('preview').style.display='block';status('Imagen lista. Pulsa «Analizar carta».')}});
-$('recognize').addEventListener('click',async()=>{if(!photo)return;$('recognize').disabled=true;try{status('Preparando el lector…');const lang=$('language').value;const ocr=await readCard(photo,lang,p=>status('Leyendo la carta… '+p+'%'));const name=extractName(ocr.title)||extractName(ocr.full);const number=extractNumber(ocr.bottom+' '+ocr.full);$('name').value=name;$('number').value=number;$('effect').value=ocr.text||'';if(name)previewPosition();status('Lectura terminada. Buscando coincidencias…');await lookup(name,ocr.detectedLanguage,number);if(ocr.languageWasGuessed)status('Lectura inicial terminada. No se pudo confirmar el idioma automáticamente; selecciona el idioma correcto si el texto está mal.');else status('Lectura terminada ('+ocr.detectedLanguage+'). Comprueba los resultados y elige la imagen correcta.')}catch(e){status('No se pudo analizar: '+e.message)}finally{$('recognize').disabled=false}});
+$('recognize').addEventListener('click',async()=>{if(!photo)return;$('recognize').disabled=true;try{status('Preparando el lector…');const lang=$('language').value;const ocr=await readCard(photo,lang,p=>status('Leyendo la carta… '+p+'%'));const name=extractName(ocr.title)||extractName(ocr.full);const number=extractNumber(ocr.bottom+' '+ocr.full);$('name').value=name;$('number').value=number;$('effect').value=ocr.text||'';$('languageCode').value=ocr.detectedLanguage||'';if(name)previewPosition();status('Lectura terminada. Buscando coincidencias…');await lookup(name,ocr.detectedLanguage,number);if(ocr.languageWasGuessed)status('Lectura inicial terminada. No se pudo confirmar el idioma automáticamente; selecciona el idioma correcto si el texto está mal.');else status('Lectura terminada ('+ocr.detectedLanguage+'). Comprueba los resultados y elige la imagen correcta.')}catch(e){status('No se pudo analizar: '+e.message)}finally{$('recognize').disabled=false}});
 async function lookup(name=value('name'),lang=$('language').value,number=value('number')){
  if(!name||name.length<2){status('No he podido leer un nombre claro. Escríbelo manualmente y vuelve a buscar.');return}
  status('Buscando en el catálogo Pokémon…');matches=await searchCards(name,lang==='auto'?'auto':lang,number);renderMatches();
@@ -74,7 +74,7 @@ function renderCollection(){
  }
  const list=$('collection');
  if(!sorted.length){list.innerHTML='<p class="hint">Todavía no hay cartas guardadas.</p>';return}
- list.innerHTML=sorted.map(c=>'<div class="collection-item">'+(c.image?'<img src="'+safe(c.image)+'" alt="">':'')+'<div class="card-info"><b>'+safe(c.name)+'</b><small>'+safe(c.family||c.name)+' · '+safe(c.variant||'Normal')+' · '+safe(c.set||'Sin expansión')+' · '+safe(c.number||'Sin número')+'</small></div><span class="position-tag">#'+c.position+'</span><button class="secondary" data-remove="'+safe(c.id)+'">Quitar</button></div>').join('');
+ list.innerHTML=sorted.map(c=>'<div class="collection-item">'+(c.image?'<img src="'+safe(c.image)+'" alt="">':'')+'<div class="card-info"><b>'+safe(c.name)+'</b><small>'+safe(c.family||c.name)+' · '+safe(c.variant||'Normal')+' · '+safe(c.set||'Sin expansión')+' · '+safe(c.number||'Sin número')+' · '+safe(c.languageCode||'Idioma sin confirmar')+'</small></div><span class="position-tag">#'+c.position+'</span><button class="secondary" data-remove="'+safe(c.id)+'">Quitar</button></div>').join('');
 }
 $('album').addEventListener('click',e=>{const slot=e.target.closest('[data-position]');if(!slot)return;const pos=Number(slot.dataset.position),card=collection.find(c=>Number(c.position)===pos);if(card){status('Posición '+pos+': '+card.name+' · '+(card.set||'Sin expansión')+' · '+(card.number||'Sin número'));slot.classList.add('active');setTimeout(()=>slot.classList.remove('active'),1500)}else status('La posición '+pos+' está libre.')});
 $('collection').addEventListener('click',e=>{const btn=e.target.closest('[data-remove]');if(!btn)return;const id=btn.dataset.remove;if(confirm('¿Quitar esta carta del álbum?')){collection=collection.filter(c=>String(c.id)!==String(id));persist();status('Carta quitada. Las posiciones se han recalculado.')}});
