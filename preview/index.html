@@ -176,21 +176,65 @@ async function findCardMatches(query,lang){
  const r=await fetch(url);if(!r.ok)return [];
  const data=await r.json();return Array.isArray(data)?data.slice(0,8):[];
 }
+function normalizeCardName(s){
+ return String(s||'').normalize('NFD').replace(/[\\u0300-\\u036f]/g,'').toLowerCase().replace(/[^a-z0-9\\p{L}]/gu,'');
+}
+function nameSimilarity(a,b){
+ const x=normalizeCardName(a),y=normalizeCardName(b);
+ if(!x||!y)return 0;
+ if(x===y)return 1;
+ if(x.includes(y)||y.includes(x))return Math.min(x.length,y.length)/Math.max(x.length,y.length);
+ const prev=Array.from({length:y.length+1},(_,i)=>i);
+ for(let i=1;i<=x.length;i++){
+  let diagonal=prev[0];prev[0]=i;
+  for(let j=1;j<=y.length;j++){
+   const old=prev[j];
+   prev[j]=Math.min(prev[j]+1,prev[j-1]+1,diagonal+(x[i-1]===y[j-1]?0:1));
+   diagonal=old;
+  }
+ }
+ return 1-prev[y.length]/Math.max(x.length,y.length);
+}
 async function lookupAutomatically(queries){
- const lang=$('lang').value;let all=[];const langs=[...new Set([lang,'en','es'])];
- for(const q of queries.slice(0,4)){
+ const lang=$('lang').value;
+ const langs=[...new Set([lang,'en','es'])];
+ const all=[];
+ for(const q of queries.slice(0,8)){
   if(q.length<3)continue;
-  for(const l of langs){try{const found=await findCardMatches(q,l);all.push(...found);if(found.length)break}catch(e){}}
-  if(all.length>=12)break;
+  for(const l of langs){
+   try{
+    const found=await findCardMatches(q,l);
+    all.push(...found);
+    if(found.length)break;
+   }catch(e){}
+  }
+  if(all.length>=30)break;
  }
  const unique=[...new Map(all.map(c=>[c.id,c])).values()];
- if(!unique.length){$('matches').textContent='No encontramos una coincidencia segura. La foto se ha leído, pero revisa el nombre y prueba «Buscar datos de la carta».';return}
- const typed=$('cardName').value.trim().toLowerCase();
- unique.sort((a,b)=>{const an=(a.name||'').toLowerCase(),bn=(b.name||'').toLowerCase();return (bn===typed)-(an===typed)});
- fillFromCard(unique[0]);
- $('matches').innerHTML='<b>Posibles coincidencias (elige la correcta):</b>';
- unique.slice(0,6).forEach(c=>{const b=document.createElement('button');b.className='secondary';b.style.margin='6px 6px 0 0';b.textContent=`${c.name} · ${c.set?.name||'Expansión desconocida'} · ${c.localId||'s/n'}`;b.onclick=()=>{fillFromCard(c);$('matches').textContent='Datos rellenados. Comprueba que coinciden con tu carta antes de guardarla.'};$('matches').appendChild(b)});
- $('status').textContent='Lectura terminada. Hemos rellenado los datos de la primera coincidencia; puedes elegir otra opción si no es la correcta.';
+ if(!unique.length){
+  $('matches').textContent='No encontramos coincidencias fiables. El nombre leído puede estar equivocado: corrígelo manualmente o prueba otra foto.';
+  return;
+ }
+ const typedQueries=queries.map(q=>q.trim()).filter(Boolean);
+ const cardNo=normalizeCardName($('cardNo').value);
+ unique.sort((a,b)=>{
+  const score=c=>Math.max(0,...typedQueries.map(q=>nameSimilarity(c.name,q)))+
+    (cardNo&&normalizeCardName(c.localId)===cardNo?1.5:0);
+  return score(b)-score(a);
+ });
+ $('matches').innerHTML='<b>Revisa las sugerencias: ya no elegiremos un nombre automáticamente.</b><p class="note">Pulsa solo la carta cuyo nombre, expansión y número coincidan con tu carta física.</p>';
+ unique.slice(0,8).forEach(c=>{
+  const b=document.createElement('button');
+  b.className='secondary';b.style.margin='6px 6px 0 0';
+  b.textContent=`${c.name} · ${c.set?.name||'Expansión desconocida'} · ${c.localId||'s/n'}`;
+  b.onclick=()=>{
+   fillFromCard(c);
+   $('matches').textContent='Has seleccionado '+c.name+'. Comprueba que coincide con la carta física antes de guardarla.';
+   $('status').textContent='Coincidencia seleccionada manualmente. Revisa todos los datos.';
+  };
+  $('matches').appendChild(b);
+ });
+ $('status').textContent='Lectura terminada. Se muestran posibles coincidencias; elige la correcta para evitar nombres incorrectos.';
 }
 $('scan').onclick=async()=>{
  if(!imageFile)return;$('scan').disabled=true;$('status').textContent='Preparando la foto y leyendo el texto…';$('matches').textContent='';
