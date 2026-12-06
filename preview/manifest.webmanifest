@@ -1,0 +1,9 @@
+{
+  "name": "PokéBinder 2.0 · Pruebas",
+  "short_name": "PB 2.0",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "background_color": "#fff8fd",
+  "theme_color": "#a855f7",
+  "icons": []
+}
