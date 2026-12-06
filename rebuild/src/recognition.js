@@ -1,24 +1,105 @@
 const CDN='https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js';
 const LANGS={auto:'eng+spa',es:'spa',en:'eng',ja:'jpn',ko:'kor',fr:'fra',de:'deu',it:'ita',pt:'por','zh-cn':'chi_sim','zh-tw':'chi_tra',th:'tha',id:'ind'};
-let scriptPromise=null,workers=new Map();
-async function loadTesseract(){if(window.Tesseract)return window.Tesseract;if(!scriptPromise)scriptPromise=new Promise((resolve,reject)=>{const s=document.createElement('script');s.src=CDN;s.onload=()=>resolve(window.Tesseract);s.onerror=()=>reject(new Error('No se pudo cargar el lector OCR. Comprueba tu conexión.'));document.head.appendChild(s)});return scriptPromise}
-async function workerFor(language,onProgress){const T=await loadTesseract();if(!workers.has(language)){const w=await T.createWorker(LANGS[language]||LANGS.es,1,{logger:m=>{if(m.status==='recognizing text'&&onProgress)onProgress(Math.round((m.progress||0)*100))}});workers.set(language,w)}return workers.get(language)}
-function crop(file,box){return new Promise((resolve,reject)=>{const img=new Image(),url=URL.createObjectURL(file);img.onload=()=>{const canvas=document.createElement('canvas'),x=Math.round(img.width*box[0]),y=Math.round(img.height*box[1]),w=Math.round(img.width*box[2]),h=Math.round(img.height*box[3]);canvas.width=Math.max(1,w);canvas.height=Math.max(1,h);const ctx=canvas.getContext('2d');ctx.drawImage(img,x,y,w,h,0,0,w,h);URL.revokeObjectURL(url);resolve(canvas)};img.onerror=()=>{URL.revokeObjectURL(url);reject(new Error('No se pudo leer la imagen'))};img.src=url})}
-function tidy(text){return String(text||'').replace(/[|]/g,'I').replace(/[ \t]+/g,' ').replace(/\n{3,}/g,'\n\n').trim()}
-function detectScript(text){if(/[\uAC00-\uD7AF]/.test(text))return 'ko';if(/[\u3040-\u30ff]/.test(text))return 'ja';if(/[\u0E00-\u0E7F]/.test(text))return 'th';if(/[\u4E00-\u9FFF]/.test(text))return 'zh-cn';return ''}
+let scriptPromise=null;
+const workers=new Map();
+
+async function loadTesseract(){
+ if(window.Tesseract)return window.Tesseract;
+ if(!scriptPromise)scriptPromise=new Promise((resolve,reject)=>{
+  const s=document.createElement('script');s.src=CDN;
+  s.onload=()=>resolve(window.Tesseract);
+  s.onerror=()=>reject(new Error('No se pudo cargar el lector OCR. Comprueba tu conexión.'));
+  document.head.appendChild(s);
+ });
+ return scriptPromise;
+}
+async function workerFor(language,onProgress){
+ const T=await loadTesseract(),key=language==='auto'?'auto':language;
+ if(!workers.has(key)){
+  const w=await T.createWorker(LANGS[key]||LANGS.es,1,{
+   logger:m=>{if(m.status==='recognizing text'&&onProgress)onProgress(Math.round((m.progress||0)*100))}
+  });
+  workers.set(key,w);
+ }
+ return workers.get(key);
+}
+function crop(file,box,scale=2){
+ return new Promise((resolve,reject)=>{
+  const img=new Image(),url=URL.createObjectURL(file);
+  img.onload=()=>{
+   const x=Math.round(img.width*box[0]),y=Math.round(img.height*box[1]);
+   const w=Math.max(1,Math.round(img.width*box[2])),h=Math.max(1,Math.round(img.height*box[3]));
+   const canvas=document.createElement('canvas');canvas.width=w*scale;canvas.height=h*scale;
+   const ctx=canvas.getContext('2d',{willReadFrequently:true});
+   ctx.imageSmoothingEnabled=true;ctx.imageSmoothingQuality='high';
+   ctx.drawImage(img,x,y,w,h,0,0,canvas.width,canvas.height);
+   // Mejorar contraste sin alterar la imagen original.
+   const pixels=ctx.getImageData(0,0,canvas.width,canvas.height),d=pixels.data;
+   for(let i=0;i<d.length;i+=4){
+    const gray=.299*d[i]+.587*d[i+1]+.114*d[i+2];
+    const value=gray>205?255:gray<105?0:Math.round((gray-105)*2.55);
+    d[i]=d[i+1]=d[i+2]=value;
+   }
+   ctx.putImageData(pixels,0,0);URL.revokeObjectURL(url);resolve(canvas);
+  };
+  img.onerror=()=>{URL.revokeObjectURL(url);reject(new Error('No se pudo leer la imagen'))};
+  img.src=url;
+ });
+}
+function tidy(text){
+ return String(text||'').replace(/[|]/g,'I').replace(/[\t ]+/g,' ').replace(/\n{3,}/g,'\n\n').trim();
+}
+function detectScript(text){
+ if(/[\uAC00-\uD7AF]/.test(text))return 'ko';
+ if(/[\u3040-\u30ff]/.test(text))return 'ja';
+ if(/[\u0E00-\u0E7F]/.test(text))return 'th';
+ if(/[\u4E00-\u9FFF]/.test(text))return 'zh-cn';
+ return '';
+}
 export async function readCard(file,language,onProgress=()=>{}){
  const selected=language==='auto'?'auto':language;
  const worker=await workerFor(selected,onProgress);
- // Leer imagen completa y regiones con el mismo worker: evita cargar el modelo varias veces.
- const zones={full:[0,0,1,1],title:[0,0,1,.25],bottom:[0,.76,1,.24],text:[0,.28,1,.52]};
+ // Se analiza por separado la zona del nombre, el número y el texto de reglas.
+ // El nombre se obtiene del encabezado, no de la línea más larga de toda la carta.
+ const zones={
+  full:[0,0,1,1],
+  title:[0,.015,1,.235],
+  titleTight:[0,.025,1,.145],
+  bottom:[0,.72,1,.275],
+  text:[0,.25,1,.53]
+ };
  const output={};
  for(const [key,box] of Object.entries(zones)){
-  const source=key==='full'?file:await crop(file,box);
+  const source=key==='full'?file:await crop(file,box,2);
   const result=await worker.recognize(source);
   output[key]=tidy(result.data.text);
  }
- const script=detectScript(output.full+' '+output.title);
- return { ...output,detectedLanguage:script||selected,languageWasGuessed:language==='auto'&&!script };
+ const all=output.full+' '+output.title+' '+output.titleTight;
+ const script=detectScript(all);
+ const detectedLanguage=script||selected;
+ return {...output,detectedLanguage,languageWasGuessed:language==='auto'&&!script};
 }
-export function extractNumber(text){const m=String(text||'').match(/\b(\d{1,4}\s*\/\s*\d{1,4}|TG\d{1,2}|SVP\s*\d{1,3}|SWSH\s*\d{1,3})\b/i);return m?m[0].replace(/\s/g,''):''}
-export function extractName(text){return String(text||'').split(/\n/).map(x=>x.trim()).filter(x=>x.length>1).sort((a,b)=>b.length-a.length)[0]||''}
+const NOISE=/^(pokemon|pok[eé]mon|basic|stage\s*[123]|fase\s*[123]|hp\s*\d*|ps\s*\d*|weakness|resistance|retreat|debilidad|resistencia|retirada|illustrator|illus\.?|no\.?|n[ºo]\.?|\d+)$/i;
+export function extractName(text){
+ const lines=String(text||'').split(/\n/).map(x=>x.replace(/[|]/g,'I').replace(/[^\p{L}\p{N}'’ .\-:]/gu,' ').replace(/\s+/g,' ').trim()).filter(Boolean);
+ const ranked=lines.map((line,index)=>{
+  const words=line.split(/\s+/),letters=(line.match(/[\p{L}]/gu)||[]).length,digits=(line.match(/\d/g)||[]).length;
+  let score=letters*2+Math.min(words.length,3)*2-digits*3;
+  if(NOISE.test(line))score-=100;
+  if(words.length>7)score-=20;
+  if(/[.!?]/.test(line))score-=5;
+  if(/\b(attack|ability|damage|weakness|resistance|retreat|debilidad|resistencia|ataque|habilidad)\b/i.test(line))score-=18;
+  return {line,index,score};
+ }).filter(x=>x.score>3).sort((a,b)=>b.score-a.score||a.index-b.index);
+ return ranked[0]?.line||'';
+}
+export function extractNumber(text){
+ const source=String(text||'').toUpperCase().replace(/[ＯО]/g,'0').replace(/[IL|]/g,'1');
+ const patterns=[
+  /\b(\d{1,4}\s*\/\s*\d{1,4})\b/,
+  /\b((?:TG|SVP|SWSH|SM|XY|BW|DP|HGSS|PR|RC|GG|SWSH|SV)\s*\d{1,4}[A-Z]?)\b/,
+  /\b(\d{1,4}[A-Z]?)\s*\/\s*(\d{1,4})\b/
+ ];
+ for(const re of patterns){const m=source.match(re);if(m)return m[0].replace(/\s/g,'')}
+ return '';
+}
