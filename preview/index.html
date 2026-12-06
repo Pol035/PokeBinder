@@ -67,7 +67,7 @@ input,select{width:100%;padding:12px;border:1px solid #dfcbe5;border-radius:11px
 <div class="row" style="margin-top:12px">
 <div class="field"><label>Orden evolutivo</label><select id="stage"><option value="0">Primera fase</option><option value="1">Segunda fase</option><option value="2">Tercera fase</option><option value="3">Otra / especial</option></select></div>
 <div class="field"><label>Posición automática</label><input id="position" type="number" min="1" max="1080" placeholder="Se calcula automáticamente" readonly></div>
-<div class="field"><label>Idioma de la carta</label><select id="lang"><option value="es" selected>Español</option><option value="en">Inglés</option><option value="ja">Japonés</option><option value="ko">Coreano</option><option value="fr">Francés</option><option value="de">Alemán</option><option value="it">Italiano</option><option value="pt">Portugués</option><option value="zh-cn">Chino simplificado</option><option value="zh-tw">Chino tradicional</option><option value="th">Tailandés</option><option value="id">Indonesio</option></select></div>
+<div class="field"><label>Idioma de la carta</label><select id="lang"><option value="auto" selected>Detectar automáticamente</option><option value="es">Español</option><option value="en">Inglés</option><option value="ja">Japonés</option><option value="ko">Coreano</option><option value="fr">Francés</option><option value="de">Alemán</option><option value="it">Italiano</option><option value="pt">Portugués</option><option value="zh-cn">Chino simplificado</option><option value="zh-tw">Chino tradicional</option><option value="th">Tailandés</option><option value="id">Indonesio</option></select></div>
 </div>
 <div class="row" style="margin-top:12px"><div class="field"><label>Clase de carta</label><select id="cardType"><option value="Pokémon">Pokémon</option><option value="Entrenador · Objeto">Entrenador · Objeto</option><option value="Entrenador · Partidario">Entrenador · Partidario</option><option value="Entrenador · Estadio">Entrenador · Estadio</option><option value="Entrenador · Herramienta Pokémon">Entrenador · Herramienta Pokémon</option><option value="Energía básica">Energía básica</option><option value="Energía especial">Energía especial</option><option value="Sin confirmar">Sin confirmar</option></select></div><div class="field"><label>Efecto / texto de la carta</label><input id="effect" placeholder="Puedes copiar aquí el efecto"></div></div>
 <div class="row" style="margin-top:12px">
@@ -169,18 +169,29 @@ function escapeHtml(s){return String(s||'').replace(/[&<>"']/g,c=>({'&':'&amp;',
 $('photo').onchange=e=>{imageFile=e.target.files[0];if(!imageFile)return;$('preview').src=URL.createObjectURL(imageFile);$('preview').style.display='block';$('scan').disabled=false;$('status').textContent='Foto lista. Pulsa «Reconocer carta» para leer el texto y buscar coincidencias automáticamente.';$('matches').textContent='';};
 function cleanOcrLine(s){return String(s||'').replace(/[|]/g,'I').replace(/[^\p{L}\p{N}\s'’.-]/gu,' ').replace(/\s+/g,' ').trim()}
 function guessVariant(name){const n=String(name||'').toLowerCase();if(/\bvmax\b/.test(n))return 'VMAX';if(/\bvstar\b/.test(n))return 'VSTAR';if(/\bgx\b/.test(n))return 'GX';if(/\bex\b/.test(n))return 'ex';if(/\b(v)$/.test(n))return 'V';if(/\b(ex)$/.test(n))return 'EX';return null}
-function fillFromCard(c){
- $('cardName').value=c.name||$('cardName').value;
- $('cardNo').value=c.localId||$('cardNo').value;
- $('setName').value=c.set?.name||$('setName').value;
- $('family').value=c.name||$('family').value;
- const variant=guessVariant(c.name);if(variant)$('variant').value=variant;
- $('stage').value=c.stage==='Stage 2'?'2':c.stage==='Stage 1'?'1':'0';
+async function fillFromCard(c){
+ let detail=c;
+ try{if(c.id){const response=await fetch('https://api.tcgdex.net/v2/'+(c.__lang||'en')+'/cards/'+encodeURIComponent(c.id));if(response.ok)detail=await response.json()}}catch(e){}
+ $('cardName').value=detail.name||c.name||$('cardName').value;
+ $('cardNo').value=detail.localId||c.localId||$('cardNo').value;
+ $('setName').value=detail.set?.name||c.set?.name||$('setName').value;
+ $('family').value=detail.name||c.name||$('family').value;
+ const variant=guessVariant(detail.name||c.name);if(variant)$('variant').value=variant;
+ $('stage').value=detail.stage==='Stage 2'?'2':detail.stage==='Stage 1'?'1':detail.stage==='Stage 3'?'2':$('stage').value;
+ const effectParts=[];
+ if(detail.description)effectParts.push(detail.description);
+ if(Array.isArray(detail.abilities))detail.abilities.forEach(a=>{if(a.name)effectParts.push(a.name);if(a.effect)effectParts.push(a.effect)});
+ if(Array.isArray(detail.attacks))detail.attacks.forEach(a=>{if(a.name)effectParts.push(a.name);if(a.effect)effectParts.push(a.effect)});
+ if(detail.effect)effectParts.push(detail.effect);
+ if(effectParts.length)$('effect').value=[...new Set(effectParts)].join(' · ');
+ if(detail.category==='Trainer')$('cardType').value='Entrenador · Objeto';
+ if(detail.category==='Energy')$('cardType').value='Energía especial';
+ if(detail.category==='Pokemon')$('cardType').value='Pokémon';
 }
 async function findCardMatches(query,lang){
  const url='https://api.tcgdex.net/v2/'+lang+'/cards?name='+encodeURIComponent(query);
  const r=await fetch(url);if(!r.ok)return [];
- const data=await r.json();return Array.isArray(data)?data.slice(0,8):[];
+ const data=await r.json();return Array.isArray(data)?data.slice(0,8).map(c=>({...c,__lang:lang})):[];
 }
 function normalizeCardName(s){
  return String(s||'').normalize('NFD').replace(/[\\u0300-\\u036f]/g,'').toLowerCase().replace(/[^a-z0-9\\p{L}]/gu,'');
@@ -254,22 +265,68 @@ async function lookupAutomatically(queries){
  $('matches').appendChild(matchGrid);
  $('status').textContent='Lectura terminada. Se muestran posibles coincidencias; elige la correcta para evitar nombres incorrectos.';
 }
+function cropCardRegion(file,x,y,w,h){
+ return new Promise((resolve,reject)=>{
+  const image=new Image();const url=URL.createObjectURL(file);
+  image.onload=()=>{try{const canvas=document.createElement('canvas');canvas.width=Math.max(1,Math.round(image.width*w));canvas.height=Math.max(1,Math.round(image.height*h));const ctx=canvas.getContext('2d');ctx.drawImage(image,Math.round(image.width*x),Math.round(image.height*y),canvas.width,canvas.height,0,0,canvas.width,canvas.height);URL.revokeObjectURL(url);resolve(canvas)}catch(err){URL.revokeObjectURL(url);reject(err)}};
+  image.onerror=()=>{URL.revokeObjectURL(url);reject(new Error('No se pudo abrir la imagen'))};image.src=url;
+ });
+}
+async function detectCardLanguage(file){
+ // OSD detecta el sistema de escritura; el alfabeto latino no permite distinguir por sí solo español, inglés, francés, etc.
+ try{
+  const worker=await Tesseract.createWorker('osd');
+  const result=await worker.detect(file);
+  await worker.terminate();
+  const script=String(result.data?.script||'').toLowerCase();
+  if(script.includes('hangul'))return 'ko';
+  if(script.includes('japanese'))return 'ja';
+  if(script.includes('han'))return 'zh-cn';
+  if(script.includes('thai'))return 'th';
+  return 'es';
+ }catch(e){return 'es'}
+}
 $('scan').onclick=async()=>{
- if(!imageFile)return;$('scan').disabled=true;$('status').textContent='Preparando la foto y leyendo el texto…';$('matches').textContent='';
+ if(!imageFile)return;$('scan').disabled=true;$('status').textContent='Preparando la foto y detectando el idioma…';$('matches').textContent='';
  try{
   if(!window.Tesseract)throw new Error('OCR no disponible');
-  const ocrLang={es:'spa',en:'eng',ja:'jpn',ko:'kor',fr:'fra',de:'deu',it:'ita',pt:'por','zh-cn':'chi_sim','zh-tw':'chi_tra',th:'tha',id:'ind'}[$('lang').value]||'eng';
-  const result=await Tesseract.recognize(imageFile,ocrLang,{logger:m=>{if(m.status)$('status').textContent='Leyendo carta: '+m.status+(m.progress?' · '+Math.round(m.progress*100)+'%':'')}});
-  const lines=result.data.text.split(/\n/).map(cleanOcrLine).filter(x=>x.length>2);
-  const number=lines.find(x=>/\b\d{1,3}\s*\/\s*\d{1,3}\b/.test(x));
-  if(number){const m=number.match(/\d{1,3}\s*\/\s*\d{1,3}/);if(m)$('cardNo').value=m[0].replace(/\s/g,'')}
-  // Prioriza líneas cortas que suelen contener el nombre; evita textos de reglas y estadísticas.
-  const queries=lines.filter(x=>x.length>=3&&x.length<=28&&!/\b(hp|weakness|resistance|retreat|debilidad|resistencia|retirada|basic|stage|nivel)\b/i.test(x)&&!/^\d/.test(x)).slice(0,8);
-  if(!queries.length)throw new Error('No se ha podido leer el nombre');
-  $('cardName').value=queries[0];
-  $('status').textContent='Texto leído. Buscando la carta en la base de datos…';
+  let chosen=$('lang').value;
+  if(chosen==='auto'){
+   chosen=await detectCardLanguage(imageFile);
+   $('status').textContent='Idioma aproximado detectado: '+chosen+'. Leyendo zonas de la carta…';
+  }
+  const ocrLang={es:'spa',en:'eng',ja:'jpn',ko:'kor',fr:'fra',de:'deu',it:'ita',pt:'por','zh-cn':'chi_sim','zh-tw':'chi_tra',th:'tha',id:'ind'}[chosen]||'eng';
+  const regions=[
+   {key:'name',label:'nombre',box:[0,0,1,.23]},
+   {key:'metadata',label:'número y expansión',box:[0,.76,1,.24]},
+   {key:'stage',label:'fase evolutiva',box:[0,.16,.55,.27]},
+   {key:'effect',label:'efecto y texto',box:[0,.29,1,.48]}
+  ];
+  const reads={};
+  for(const region of regions){
+   $('status').textContent='Leyendo la zona del '+region.label+'…';
+   const crop=await cropCardRegion(imageFile,...region.box);
+   const result=await Tesseract.recognize(crop,ocrLang);
+   reads[region.key]=result.data.text.split(/\n/).map(cleanOcrLine).filter(x=>x.length>1);
+  }
+  const nameLines=reads.name.filter(x=>x.length>=2&&x.length<=32&&!/^\d/.test(x));
+  const queries=[...new Set([...nameLines,...reads.stage.filter(x=>x.length<=28)])].slice(0,8);
+  if(nameLines[0])$('cardName').value=nameLines[0];
+  const numberText=reads.metadata.join(' ');
+  const numberMatch=numberText.match(/\b\d{1,3}\s*\/\s*\d{1,3}\b/);
+  if(numberMatch)$('cardNo').value=numberMatch[0].replace(/\s/g,'');
+  const stageText=reads.stage.join(' ').toLowerCase();
+  if(/stage\s*2|fase\s*2|stage\s*2|stufe\s*2/.test(stageText))$('stage').value='2';
+  else if(/stage\s*1|fase\s*1|stufe\s*1/.test(stageText))$('stage').value='1';
+  const nameText=nameLines.join(' ').toLowerCase();
+  const variant=guessVariant(nameText);if(variant)$('variant').value=variant;
+  const effectLines=reads.effect.filter(x=>x.length>3&&!/^(hp|weakness|resistance|retreat|debilidad|resistencia|retirada)$/i.test(x));
+  if(effectLines.length)$('effect').value=effectLines.join(' · ').slice(0,1200);
+  if(!queries.length)throw new Error('No se ha podido leer el nombre en la zona superior');
+  $('status').textContent='Zonas leídas. Buscando la carta y comprobando sus datos…';
   await lookupAutomatically(queries);
- }catch(e){$('status').textContent='No hemos podido identificar la carta automáticamente. Prueba con una foto frontal, enfocada y con buena luz; también puedes completar los datos manualmente.';$('matches').textContent='La lectura automática puede fallar con reflejos, texto pequeño, cartas en japonés o ilustraciones que cubren el nombre.'}
+  $('status').textContent='Lectura por zonas completada. El idioma latino se ha estimado; revisa especialmente los datos que aparecen en la ficha.';
+ }catch(e){$('status').textContent='No hemos podido leer todas las zonas. Prueba con una foto frontal, completa y bien enfocada; también puedes corregir los campos manualmente.';$('matches').textContent='La posición del nombre y de los datos cambia según la colección. La expansión o el efecto pueden necesitar confirmación manual.'}
  $('scan').disabled=false;
 };
 $('lookup').onclick=async()=>{
