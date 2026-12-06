@@ -1,22 +1,86 @@
 import {readCard,extractNumber,extractName} from './recognition.js';
 import {searchCards,getCardDetails,detailsToFields} from './catalog.js';
 import {loadCollection,saveCollection,exportCollection,importCollection} from './storage.js';
-const $=id=>document.getElementById(id);let photo=null,collection=loadCollection(),matches=[];
+
+const $=id=>document.getElementById(id);
+let photo=null,collection=loadCollection(),matches=[];
 const fields=['name','set','number','rarity','variant','stage','family','kind','effect'];
+const VARIANT_ORDER=['normal','ex','gx','v','vmax','vstar','radiante','shiny','rainbow','promo','otras'];
 function status(s){$('progress').textContent=s}
 function value(id){return $(id).value.trim()}
 function fill(data){for(const k of fields)if(data[k]!==undefined&&$(k))$(k).value=data[k]??''}
 function safe(s){return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
+function stageNumber(s){const v=String(s||'').toLowerCase();if(/stage\s*2|fase\s*2|stufe\s*2|fase final/.test(v))return 2;if(/stage\s*1|fase\s*1|stufe\s*1/.test(v))return 1;if(/basic|básic|basico/.test(v))return 0;return Number(s)||0}
+function variantRank(s){const v=String(s||'Normal').toLowerCase().replace(/[\s_-]/g,'');const i=VARIANT_ORDER.indexOf(v);return i<0?VARIANT_ORDER.length:i}
+function familyKey(c){return String(c.family||c.name||'').trim().toLocaleLowerCase()}
+function orderedCards(list){
+ const familyOrder=new Map();
+ list.forEach(c=>{const f=familyKey(c);if(!familyOrder.has(f))familyOrder.set(f,familyOrder.size)});
+ return list.slice().sort((a,b)=>{
+  const va=variantRank(a.variant),vb=variantRank(b.variant);if(va!==vb)return va-vb;
+  const fa=familyKey(a),fb=familyKey(b);if(familyOrder.get(fa)!==familyOrder.get(fb))return familyOrder.get(fa)-familyOrder.get(fb);
+  const sa=stageNumber(a.stageOrder??a.stage),sb=stageNumber(b.stageOrder??b.stage);if(sa!==sb)return sa-sb;
+  return String(a.name||'').localeCompare(String(b.name||''),'es');
+ });
+}
+function recalculatePositions(){const sorted=orderedCards(collection);sorted.forEach((c,i)=>c.position=i+1);return sorted}
+function persist(){recalculatePositions();saveCollection(collection);renderCollection()}
+function previewPosition(){
+ const name=value('name'),family=value('family')||name;
+ if(!name){status('Escribe o reconoce primero el nombre de la carta.');return}
+ const draft={id:'__draft__',name,family,variant:value('variant')||'Normal',stageOrder:stageNumber(value('stage'))};
+ const sorted=orderedCards([...collection,draft]);const pos=sorted.findIndex(c=>c.id==='__draft__')+1;
+ $('position').value=pos;
+ const page=Math.floor((pos-1)/9)+1,slot=((pos-1)%9)+1;
+ status('Posición prevista: '+pos+' · Página '+page+' · Hueco '+slot+'. Se confirmará al guardar.');
+}
 $('photo').addEventListener('change',e=>{photo=e.target.files?.[0]||null;$('recognize').disabled=!photo;if(photo){$('preview').src=URL.createObjectURL(photo);$('preview').style.display='block';status('Imagen lista. Pulsa «Analizar carta».')}});
-$('recognize').addEventListener('click',async()=>{if(!photo)return;$('recognize').disabled=true;try{status('Preparando el lector…');const lang=$('language').value;const ocr=await readCard(photo,lang,p=>status('Leyendo la carta… '+p+'%'));const name=extractName(ocr.title)||extractName(ocr.full);const number=extractNumber(ocr.bottom+' '+ocr.full);$('name').value=name;$('number').value=number;$('effect').value=ocr.text||'';status('Lectura terminada. Buscando coincidencias en el catálogo…');await lookup(name,ocr.detectedLanguage,number);if(ocr.languageWasGuessed)status('Lectura inicial terminada. El idioma no se pudo confirmar automáticamente; si el texto está mal, selecciona el idioma correcto y vuelve a analizar.');else status('Lectura terminada ('+ocr.detectedLanguage+'). Comprueba los resultados y elige la imagen que coincide.')}catch(e){status('No se pudo analizar: '+e.message)}finally{$('recognize').disabled=false}});
-async function lookup(name=value('name'),lang=$('language').value,number=value('number')){if(!name||name.length<2){status('No he podido leer un nombre claro. Escríbelo manualmente y vuelve a buscar.');return}const queryLang=lang==='auto'?'auto':lang;status('Buscando en el catálogo Pokémon…');matches=await searchCards(name,queryLang,number);renderMatches();status(matches.length?('He encontrado '+matches.length+' posibles coincidencias. Elige la carta correcta mirando su imagen, expansión y número.'):'No hay una coincidencia fiable. Prueba otro idioma o corrige el nombre y busca de nuevo.')}
-$('matches').addEventListener('click',async e=>{const btn=e.target.closest('[data-index]');if(!btn)return;const card=matches[Number(btn.dataset.index)];btn.disabled=true;btn.textContent='Cargando…';try{const detail=await getCardDetails(card);fill(detailsToFields(detail));status('Ficha completada desde el catálogo. Comprueba cada campo antes de guardar.')}catch(e){status('No se pudieron cargar todos los detalles; puedes completar la ficha manualmente.')}finally{btn.disabled=false;btn.textContent='Usar esta carta'}});
-function renderMatches(){$('matches').innerHTML=matches.length?matches.map((c,i)=>{const img=c.image?(c.image.endsWith('/high')?c.image+'.webp':c.image+'/high.webp'):'';return '<article class="match">'+(img?'<img loading="lazy" src="'+safe(img)+'" alt="Imagen de '+safe(c.name)+'" onerror="this.style.display=\'none\'">':'')+'<strong>'+safe(c.name)+'</strong><small>Expansión: '+safe(c.set?.name||'Sin dato')+'<br>Número: '+safe(c.localId||'Sin dato')+'<br>Idioma del catálogo: '+safe(c.__lang)+'</small><button data-index="'+i+'">Usar esta carta</button></article>'}).join(''):'<p class="hint">No hay resultados todavía. Corrige el nombre o selecciona otro idioma.</p>'}
-$('save').addEventListener('click',async()=>{if(!value('name')){status('Escribe el nombre de la carta antes de guardarla.');return}let image='';if(photo){image=await new Promise(resolve=>{const reader=new FileReader();reader.onload=()=>resolve(String(reader.result||''));reader.onerror=()=>resolve('');reader.readAsDataURL(photo)})}const card={id:crypto.randomUUID?.()||String(Date.now()),...Object.fromEntries(fields.map(k=>[k,value(k)])),image,addedAt:new Date().toISOString()};collection.unshift(card);saveCollection(collection);renderCollection();status('Carta guardada en esta zona de pruebas.')});
-$('clear').addEventListener('click',()=>{for(const k of fields)$(k).value='';$('matches').innerHTML='<p class="hint">Aquí aparecerán las coincidencias encontradas.</p>';matches=[];status('Ficha vaciada.')});
-function renderCollection(){$('stats').textContent=collection.length+' cartas guardadas';$('collection').innerHTML=collection.length?collection.map(c=>'<div class="collection-item">'+(c.image?'<img src="'+safe(c.image)+'" alt="">':'')+'<div><b>'+safe(c.name)+'</b><small>'+safe(c.set)+' · '+safe(c.number)+' · '+safe(c.variant)+'</small></div></div>').join(''):'<p class="hint">Todavía no hay cartas guardadas.</p>'}
+$('recognize').addEventListener('click',async()=>{if(!photo)return;$('recognize').disabled=true;try{status('Preparando el lector…');const lang=$('language').value;const ocr=await readCard(photo,lang,p=>status('Leyendo la carta… '+p+'%'));const name=extractName(ocr.title)||extractName(ocr.full);const number=extractNumber(ocr.bottom+' '+ocr.full);$('name').value=name;$('number').value=number;$('effect').value=ocr.text||'';status('Lectura terminada. Buscando coincidencias…');await lookup(name,ocr.detectedLanguage,number);if(ocr.languageWasGuessed)status('Lectura inicial terminada. No se pudo confirmar el idioma automáticamente; selecciona el idioma correcto si el texto está mal.');else status('Lectura terminada ('+ocr.detectedLanguage+'). Comprueba los resultados y elige la imagen correcta.')}catch(e){status('No se pudo analizar: '+e.message)}finally{$('recognize').disabled=false}});
+async function lookup(name=value('name'),lang=$('language').value,number=value('number')){
+ if(!name||name.length<2){status('No he podido leer un nombre claro. Escríbelo manualmente y vuelve a buscar.');return}
+ status('Buscando en el catálogo Pokémon…');matches=await searchCards(name,lang==='auto'?'auto':lang,number);renderMatches();
+ status(matches.length?'He encontrado '+matches.length+' posibles coincidencias. Elige mirando la imagen, expansión y número.':'No hay una coincidencia fiable. Corrige el nombre o prueba otro idioma.');
+}
+$('matches').addEventListener('click',async e=>{const btn=e.target.closest('[data-index]');if(!btn)return;const card=matches[Number(btn.dataset.index)];btn.disabled=true;btn.textContent='Cargando…';try{const detail=await getCardDetails(card);fill(detailsToFields(detail));$('language').value=detail.__lang||$('language').value;previewPosition();status('Ficha completada desde el catálogo. Comprueba los campos antes de guardar.')}catch(e){status('No se pudieron cargar todos los detalles; puedes completar la ficha manualmente.')}finally{btn.disabled=false;btn.textContent='Usar esta carta'}});
+function renderMatches(){$('matches').innerHTML=matches.length?matches.map((c,i)=>{const img=c.image?(c.image.endsWith('/high')?c.image+'.webp':c.image+'/high.webp'):'';return '<article class="match">'+(img?'<img loading="lazy" src="'+safe(img)+'" alt="Imagen de '+safe(c.name)+'" onerror="this.style.display=\'none\'">':'')+'<strong>'+safe(c.name)+'</strong><small>Expansión: '+safe(c.set?.name||'Sin dato')+'<br>Número: '+safe(c.localId||'Sin dato')+'<br>Idioma: '+safe(c.__lang)+'</small><button data-index="'+i+'">Usar esta carta</button></article>'}).join(''):'<p class="hint">No hay resultados todavía. Corrige el nombre o selecciona otro idioma.</p>'}
+function compressPhoto(file){return new Promise(resolve=>{if(!file){resolve('');return}const img=new Image(),url=URL.createObjectURL(file);img.onload=()=>{const scale=Math.min(1,500/Math.max(img.width,img.height)),canvas=document.createElement('canvas');canvas.width=Math.round(img.width*scale);canvas.height=Math.round(img.height*scale);canvas.getContext('2d').drawImage(img,0,0,canvas.width,canvas.height);URL.revokeObjectURL(url);resolve(canvas.toDataURL('image/jpeg',.72))};img.onerror=()=>{URL.revokeObjectURL(url);resolve('')};img.src=url})}
+$('suggestPosition').addEventListener('click',previewPosition);
+$('save').addEventListener('click',async()=>{
+ if(!value('name')){status('Escribe el nombre de la carta antes de guardarla.');return}
+ const name=value('name'),set=value('set'),number=value('number');
+ const key=[name.toLowerCase(),set.toLowerCase(),number.toLowerCase()].join('|');
+ const duplicate=collection.find(c=>(c.key||[c.name,c.set,c.number].map(x=>String(x||'').toLowerCase()).join('|'))===key);
+ if(duplicate&&!confirm('Ya tienes una carta con el mismo nombre, expansión y número en la posición '+(duplicate.position||'?')+'. ¿Quieres guardar otra copia igualmente?')){status('No se ha guardado: posible duplicado.');return}
+ const image=await compressPhoto(photo);
+ const card={id:crypto.randomUUID?.()||String(Date.now()+Math.random()),...Object.fromEntries(fields.map(k=>[k,value(k)])),stageOrder:stageNumber(value('stage')),image,key,addedAt:new Date().toISOString()};
+ collection.push(card);const sorted=recalculatePositions();
+ if(sorted.length>1080){collection=collection.filter(c=>c.id!==card.id);status('El álbum ya está completo: 1.080 posiciones.');return}
+ persist();const pos=card.position,page=Math.floor((pos-1)/9)+1,slot=((pos-1)%9)+1;
+ $('position').value=pos;status('Carta guardada. Posición '+pos+' · Página '+page+' · Hueco '+slot+'.');
+ for(const k of fields)$(k).value='';$('position').value='';$('photo').value='';$('preview').style.display='none';photo=null;$('recognize').disabled=true;matches=[];$('matches').innerHTML='<p class="hint">Aquí aparecerán las coincidencias encontradas.</p>';
+});
+$('clear').addEventListener('click',()=>{for(const k of fields)$(k).value='';$('position').value='';matches=[];$('matches').innerHTML='<p class="hint">Aquí aparecerán las coincidencias encontradas.</p>';status('Ficha vaciada.')});
+function renderCollection(){
+ const sorted=recalculatePositions();$('stats').textContent=collection.length;$('free').textContent=1080-collection.length;
+ const keys=collection.map(c=>c.key||[c.name,c.set,c.number].map(x=>String(x||'').toLowerCase()).join('|'));
+ $('dupes').textContent=keys.filter((k,i)=>keys.indexOf(k)!==i).length;
+ const album=$('album');album.innerHTML='';const byPos=new Map(sorted.map(c=>[Number(c.position),c]));
+ for(let i=1;i<=1080;i++){
+  const c=byPos.get(i),slot=document.createElement('div');slot.className='album-slot'+(c?' filled':'');slot.dataset.position=String(i);
+  slot.title=c?(c.name+' · '+(c.set||'Sin expansión')+' · '+(c.number||'Sin número')+' · Posición '+i):'Posición '+i;
+  if(c){slot.innerHTML=c.image?'<img src="'+safe(c.image)+'" alt="'+safe(c.name)+'"><span class="slot-number">'+i+'</span>':'<span class="slot-info">'+safe(c.name)+'<span class="slot-number">'+i+'</span></span>'}
+  else slot.textContent=String(i);
+  album.appendChild(slot);
+ }
+ const list=$('collection');
+ if(!sorted.length){list.innerHTML='<p class="hint">Todavía no hay cartas guardadas.</p>';return}
+ list.innerHTML=sorted.map(c=>'<div class="collection-item">'+(c.image?'<img src="'+safe(c.image)+'" alt="">':'')+'<div class="card-info"><b>'+safe(c.name)+'</b><small>'+safe(c.family||c.name)+' · '+safe(c.variant||'Normal')+' · '+safe(c.set||'Sin expansión')+' · '+safe(c.number||'Sin número')+'</small></div><span class="position-tag">#'+c.position+'</span><button class="secondary" data-remove="'+safe(c.id)+'">Quitar</button></div>').join('');
+}
+$('album').addEventListener('click',e=>{const slot=e.target.closest('[data-position]');if(!slot)return;const pos=Number(slot.dataset.position),card=collection.find(c=>Number(c.position)===pos);if(card){status('Posición '+pos+': '+card.name+' · '+(card.set||'Sin expansión')+' · '+(card.number||'Sin número'));slot.classList.add('active');setTimeout(()=>slot.classList.remove('active'),1500)}else status('La posición '+pos+' está libre.')});
+$('collection').addEventListener('click',e=>{const btn=e.target.closest('[data-remove]');if(!btn)return;const id=btn.dataset.remove;if(confirm('¿Quitar esta carta del álbum?')){collection=collection.filter(c=>String(c.id)!==String(id));persist();status('Carta quitada. Las posiciones se han recalculado.')}});
+$('go').addEventListener('click',()=>{const p=Number(value('jump'));if(!Number.isInteger(p)||p<1||p>1080){status('Escribe una posición entre 1 y 1080.');return}const el=$('album').children[p-1];el.scrollIntoView({behavior:'smooth',block:'center'});el.classList.add('active');setTimeout(()=>el.classList.remove('active'),1800)});
 $('export').addEventListener('click',()=>exportCollection(collection));
-$('import').addEventListener('change',async e=>{const file=e.target.files?.[0];if(!file)return;try{const imported=await importCollection(file);collection=imported;saveCollection(collection);renderCollection();status('Copia importada correctamente.')}catch(err){status('No se pudo importar: '+err.message)}e.target.value=''});
+$('import').addEventListener('change',async e=>{const file=e.target.files?.[0];if(!file)return;try{const imported=await importCollection(file);collection=imported.map(c=>({...c,stageOrder:c.stageOrder??stageNumber(c.stage)}));persist();status('Copia importada correctamente.')}catch(err){status('No se pudo importar: '+err.message)}e.target.value=''});
 $('name').addEventListener('keydown',e=>{if(e.key==='Enter')lookup()});
 const lookupButton=document.createElement('button');lookupButton.className='secondary';lookupButton.textContent='Buscar por nombre';lookupButton.addEventListener('click',()=>lookup());$('name').parentElement.appendChild(lookupButton);
 renderCollection();
