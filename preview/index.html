@@ -213,7 +213,7 @@ function nameSimilarity(a,b){
  return 1-prev[y.length]/Math.max(x.length,y.length);
 }
 async function lookupAutomatically(queries){
- const lang=$('lang').value;
+ const lang=$('lang').value==='auto'?(window.detectedCardLang||'es'):$('lang').value;
  const langs=[...new Set([lang,'en','es'])];
  const all=[];
  for(const q of queries.slice(0,8)){
@@ -283,6 +283,7 @@ async function detectCardLanguage(file){
   if(script.includes('japanese'))return 'ja';
   if(script.includes('han'))return 'zh-cn';
   if(script.includes('thai'))return 'th';
+  // OSD no distingue idiomas que usan alfabeto latino; español es el idioma inicial y se puede cambiar manualmente.
   return 'es';
  }catch(e){return 'es'}
 }
@@ -293,6 +294,7 @@ $('scan').onclick=async()=>{
   let chosen=$('lang').value;
   if(chosen==='auto'){
    chosen=await detectCardLanguage(imageFile);
+   window.detectedCardLang=chosen;
    $('status').textContent='Idioma aproximado detectado: '+chosen+'. Leyendo zonas de la carta…';
   }
   const ocrLang={es:'spa',en:'eng',ja:'jpn',ko:'kor',fr:'fra',de:'deu',it:'ita',pt:'por','zh-cn':'chi_sim','zh-tw':'chi_tra',th:'tha',id:'ind'}[chosen]||'eng';
