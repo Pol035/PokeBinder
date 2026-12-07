@@ -63,21 +63,21 @@ function cameraCheck(){
  else{sh=vw/targetAspect;sy=(vh-sh)/2}
  ctx.drawImage(video,sx,sy,sw,sh,0,0,160,213);
  const data=ctx.getImageData(0,0,160,213).data;
- // Marco 68% del ancho, proporción 63:88, centrado al 46% de la vista.
+ // Coordenadas exactas del marco visible (también se usarán al recortar la foto).
  const x0=26,x1=134,y0=22,y1=174,checks=[[],[],[],[]];
- for(let i=0;i<24;i++){
-  const t=(i+1)/25,x=Math.round(x0+(x1-x0)*t),y=Math.round(y0+(y1-y0)*t);
-  checks[0].push(Math.abs(luminance(data,x,y0-5,160)-luminance(data,x,y0+5,160)));
-  checks[1].push(Math.abs(luminance(data,x,y1-5,160)-luminance(data,x,y1+5,160)));
-  checks[2].push(Math.abs(luminance(data,x0-5,y,160)-luminance(data,x0+5,y,160)));
-  checks[3].push(Math.abs(luminance(data,x1-5,y,160)-luminance(data,x1+5,y,160)));
+ for(let i=0;i<28;i++){
+  const t=.10+.80*(i/27),x=Math.round(x0+(x1-x0)*t),y=Math.round(y0+(y1-y0)*t);
+  checks[0].push(Math.abs(luminance(data,x,y0-4,160)-luminance(data,x,y0+4,160)));
+  checks[1].push(Math.abs(luminance(data,x,y1-4,160)-luminance(data,x,y1+4,160)));
+  checks[2].push(Math.abs(luminance(data,x0-4,y,160)-luminance(data,x0+4,y,160)));
+  checks[3].push(Math.abs(luminance(data,x1-4,y,160)-luminance(data,x1+4,y,160)));
  }
- // Umbral más permisivo: basta con detectar dos lados con contraste moderado.
- const edges=checks.map(arr=>arr.filter(v=>v>10).length/arr.length);
- cameraReady=edges.filter(v=>v>.28).length>=2;
+ // Verde solo si se distinguen los cuatro bordes; no basta con detectar dos líneas cualquiera.
+ const edges=checks.map(arr=>arr.filter(v=>v>=18).length/arr.length);
+ cameraReady=edges.every(v=>v>=.48)&&edges.reduce((a,b)=>a+b,0)/4>=.58;
  $('cameraGuide').classList.toggle('ready',cameraReady);
  $('capture').disabled=!cameraReady;
- $('cameraStatus').textContent=cameraReady?'¡La carta está suficientemente encuadrada! Ya puedes hacer la foto.':'Acerca y centra la carta dentro del marco. No hace falta un encuadre perfecto.';
+ $('cameraStatus').textContent=cameraReady?'Los cuatro bordes están alineados. La foto usará exactamente este marco.':'Centra la carta y alinea sus cuatro bordes con el marco rojo.';
  cameraFrame=requestAnimationFrame(cameraCheck);
 }
 $('startCamera').addEventListener('click',startCamera);
@@ -89,18 +89,84 @@ $('capture').addEventListener('click',()=>{
  let sx=0,sy=0,sw=vw,sh=vh;
  if(vw/vh>targetAspect){sw=vh*targetAspect;sx=(vw-sw)/2}
  else{sh=vw/targetAspect;sy=(vh-sh)/2}
- // Recorte con margen extra para que pequeñas desviaciones no corten los bordes de la carta.
- const rx=.11,ry=.05,rw=.78,rh=.82;
+ // Recorte idéntico al marco que se ve en pantalla: ni desplazamiento ni margen añadido.
+ const rx=26/160,ry=22/213,rw=(134-26)/160,rh=(174-22)/213;
  const cropX=sx+sw*rx,cropY=sy+sh*ry,cropW=sw*rw,cropH=sh*rh;
  canvas.width=900;canvas.height=Math.round(900*cropH/cropW);
  ctx.drawImage(video,cropX,cropY,cropW,cropH,0,0,canvas.width,canvas.height);
  canvas.toBlob(blob=>{if(blob){usePhoto(new File([blob],'pokebinder-capture.jpg',{type:'image/jpeg'}));stopCamera()}},'image/jpeg',.94);
 });
-$('recognize').addEventListener('click',async()=>{if(!photo)return;$('recognize').disabled=true;try{status('Preparando el lector…');const lang=$('language').value;const ocr=await readCard(photo,lang,p=>status('Leyendo la carta… '+p+'%'));const name=extractName(ocr.titleTight)||extractName(ocr.title)||extractName(ocr.full);const number=extractNumber(ocr.bottom+' '+ocr.full);$('name').value=name;$('number').value=number;$('effect').value=ocr.text||'';$('languageCode').value=ocr.languageWasGuessed?'':(ocr.detectedLanguage||'');if(name)previewPosition();status('Lectura terminada. Buscando coincidencias…');await lookup(name,ocr.languageWasGuessed?'auto':ocr.detectedLanguage,number);if(ocr.languageWasGuessed)status('No se detectó un alfabeto asiático: se usó español/inglés. Comprueba el texto.');else status('Idioma detectado automáticamente: '+({ja:'japonés',ko:'coreano',th:'tailandés','zh-cn':'chino'}[ocr.detectedLanguage]||ocr.detectedLanguage)+'. Comprueba los resultados y elige la imagen correcta.')}catch(e){status('No se pudo analizar: '+e.message)}finally{$('recognize').disabled=false}});
-async function lookup(name=value('name'),lang=$('language').value,number=value('number')){
+$('recognize').addEventListener('click',async()=>{if(!photo)return;$('recognize').disabled=true;try{status('Preparando el lector…');const lang=$('language').value;const ocr=await readCard(photo,lang,p=>status('Leyendo la carta… '+p+'%'));const name=extractName(ocr.titleTight)||extractName(ocr.title)||extractName(ocr.full);const number=extractNumber(ocr.bottom+' '+ocr.full);$('name').value=name;$('number').value=number;$('effect').value=ocr.text||'';$('languageCode').value=ocr.languageWasGuessed?'':(ocr.detectedLanguage||'');if(name)previewPosition();status('Lectura terminada. Buscando coincidencias…');await lookup(name,ocr.languageWasGuessed?'auto':ocr.detectedLanguage,number,ocr);if(ocr.languageWasGuessed)status('No se detectó un alfabeto asiático: se usó español/inglés. Comprueba el texto.');else status('Idioma detectado automáticamente: '+({ja:'japonés',ko:'coreano',th:'tailandés','zh-cn':'chino'}[ocr.detectedLanguage]||ocr.detectedLanguage)+'. Comprueba los resultados y elige la imagen correcta.')}catch(e){status('No se pudo analizar: '+e.message)}finally{$('recognize').disabled=false}});
+function imageUrl(card){
+ if(!card?.image)return '';
+ return card.image.endsWith('/high')?card.image+'.webp':card.image+'/high.webp';
+}
+function imageHash(source,isUrl=false){
+ return new Promise(resolve=>{
+  const img=new Image();
+  if(isUrl)img.crossOrigin='anonymous';
+  img.onload=()=>{
+   try{
+    const w=9,h=8,canvas=document.createElement('canvas');canvas.width=w;canvas.height=h;
+    const ctx=canvas.getContext('2d',{willReadFrequently:true});
+    const target=63/88,ratio=img.width/img.height;
+    let sx=0,sy=0,sw=img.width,sh=img.height;
+    if(ratio>target){sw=img.height*target;sx=(img.width-sw)/2}else{sh=img.width/target;sy=(img.height-sh)/2}
+    ctx.drawImage(img,sx,sy,sw,sh,0,0,w,h);
+    const px=ctx.getImageData(0,0,w,h).data,gray=[];
+    for(let i=0;i<w*h;i++)gray.push(.299*px[i*4]+.587*px[i*4+1]+.114*px[i*4+2]);
+    const bits=[];for(let y=0;y<h;y++)for(let x=0;x<8;x++)bits.push(gray[y*w+x]>gray[y*w+x+1]?1:0);
+    resolve(bits);
+   }catch(e){resolve(null)}
+  };
+  img.onerror=()=>resolve(null);
+  if(isUrl)img.src=source;else img.src=URL.createObjectURL(source);
+ });
+}
+function hashSimilarity(a,b){
+ if(!a||!b)return 0;let same=0;for(let i=0;i<a.length;i++)if(a[i]===b[i])same++;
+ return same/a.length;
+}
+function cardEvidenceScore(card,ocr){
+ const text=String(ocr?.full||[ocr?.titleTight,ocr?.bottom,ocr?.text].join(' ')).toLocaleLowerCase();
+ let score=0;
+ const category=String(card.category||'').toLowerCase();
+ if(category==='pokemon'&&/pokemon|pokémon|hp|ps\s*\d|weakness|debilidad|resistance|resistencia/.test(text))score+=12;
+ if(category==='trainer'&&/trainer|entrenador|supporter|partidario|item|objeto|stadium|estadio/.test(text))score+=24;
+ if(category==='energy'&&/energy|energía|energia|basic energy|energía básica/.test(text))score+=24;
+ const typeMap={
+  Fire:/\b(fire|fuego|炎|불꽃)\b/i,Water:/\b(water|agua|水|물)\b/i,
+  Grass:/\b(grass|planta|hierba|草|풀)\b/i,Lightning:/\b(lightning|eléctrico|electric|雷|번개)\b/i,
+  Psychic:/\b(psychic|psíquico|psiquico|超|에스퍼)\b/i,Fighting:/\b(fighting|lucha|闘|격투)\b/i,
+  Darkness:/\b(darkness|oscuridad|dark|悪|악)\b/i,Metal:/\b(metal|acero|鋼|강철)\b/i,
+  Dragon:/\b(dragon|dragón|龍|드래곤)\b/i,Fairy:/\b(fairy|hada|妖|페어리)\b/i
+ };
+ const types=Array.isArray(card.types)?card.types:[];
+ for(const type of types){const re=typeMap[type];if(re&&re.test(text)){score+=26;break}}
+ const candidateWords=[...(card.attacks||[]).map(a=>a.name),...(card.abilities||[]).map(a=>a.name)].join(' ').toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(w=>w.length>3);
+ const ocrWords=new Set(text.split(/[^\p{L}\p{N}]+/u).filter(w=>w.length>3));
+ const overlap=new Set(candidateWords.filter(w=>ocrWords.has(w))).size;
+ score+=Math.min(24,overlap*8);
+ return score;
+}
+async function lookup(name=value('name'),lang=$('language').value,number=value('number'),ocr=null){
  if((!name||name.length<2)&&!number){status('No he podido leer un nombre ni un número claros. Escríbelos manualmente y vuelve a buscar.');return}
- status('Buscando en el catálogo Pokémon por nombre y número…');matches=await searchCards(name,lang==='auto'?'auto':lang,number);renderMatches();
- status(matches.length?'He encontrado '+matches.length+' posibles coincidencias. Elige mirando la imagen, expansión y número.':'No hay una coincidencia fiable. Corrige el nombre o prueba otro idioma.');
+ status('Buscando por nombre y número de colección…');
+ let candidates=await searchCards(name,lang==='auto'?'auto':lang,number,ocr);
+ // Carga detalles de un grupo corto para comparar tipo, elemento y nombres de ataques.
+ const top=candidates.slice(0,18);
+ const detailed=await Promise.all(top.map(async c=>{const d=await getCardDetails(c);return {...c,...d,__baseScore:c.__score||0}}));
+ let photoHash=null;
+ if(photo)photoHash=await imageHash(photo,false);
+ const ranked=await Promise.all(detailed.map(async c=>{
+  let visual=0;const url=imageUrl(c);
+  if(photoHash&&url){const h=await imageHash(url,true);visual=Math.round(hashSimilarity(photoHash,h)*100)}
+  const evidence=cardEvidenceScore(c,ocr);
+  return {...c,__visual:visual,__score:c.__baseScore+evidence+visual*.85};
+ }));
+ matches=ranked.sort((a,b)=>b.__score-a.__score).slice(0,12);
+ renderMatches();
+ status(matches.length?'He encontrado '+matches.length+' candidatas, ordenadas por nombre, número, tipo, ataques y parecido visual. Comprueba la primera y las siguientes.':'No hay coincidencias suficientes. Corrige el nombre o prueba otra foto.');
 }
 $('matches').addEventListener('click',async e=>{const btn=e.target.closest('[data-index]');if(!btn)return;const card=matches[Number(btn.dataset.index)];btn.disabled=true;btn.textContent='Cargando…';try{const detail=await getCardDetails(card);fill(detailsToFields(detail));$('language').value=detail.__lang||$('language').value;previewPosition();status('Ficha completada desde el catálogo. Comprueba los campos antes de guardar.')}catch(e){status('No se pudieron cargar todos los detalles; puedes completar la ficha manualmente.')}finally{btn.disabled=false;btn.textContent='Usar esta carta'}});
 function renderMatches(){$('matches').innerHTML=matches.length?matches.map((c,i)=>{const img=c.image?(c.image.endsWith('/high')?c.image+'.webp':c.image+'/high.webp'):'';return '<article class="match">'+(img?'<img loading="lazy" src="'+safe(img)+'" alt="Imagen de '+safe(c.name)+'" onerror="this.style.display=\'none\'">':'')+'<strong>'+safe(c.name)+'</strong><small>Expansión: '+safe(c.set?.name||'Sin dato')+'<br>Número: '+safe(c.localId||'Sin dato')+'<br>Idioma: '+safe(c.__lang)+'</small><button data-index="'+i+'">Usar esta carta</button></article>'}).join(''):'<p class="hint">No hay resultados todavía. Corrige el nombre o selecciona otro idioma.</p>'}
