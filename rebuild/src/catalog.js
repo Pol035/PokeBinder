@@ -117,11 +117,11 @@ function functionOf(card){
  return roles.join(' · ');
 }
 export function detailsToFields(card){
- const abilities=(card.abilities||[]).map(a=>[a.type,a.name,a.effect].filter(Boolean).join(' — ')).filter(Boolean).join('\\n\\n');
+ const abilities=(card.abilities||[]).map(a=>[a.type,a.name,a.effect].filter(Boolean).join(' — ')).filter(Boolean).join('\n\n');
  const attacks=(card.attacks||[]).map(a=>{
   const cost=Array.isArray(a.cost)&&a.cost.length?'Coste: '+a.cost.join(', '):'';
   return [a.name,cost,a.effect,a.damage?'Daño: '+a.damage:''].filter(Boolean).join(' — ');
- }).filter(Boolean).join('\\n\\n');
+ }).filter(Boolean).join('\n\n');
  const weakness=(card.weaknesses||[]).map(x=>[x.type,x.value].filter(Boolean).join(' ')).join(', ');
  const resistance=(card.resistances||[]).map(x=>[x.type,x.value].filter(Boolean).join(' ')).join(', ');
  const effects=[card.effect,card.description,card.item?.effect].filter(Boolean);
@@ -135,7 +135,7 @@ export function detailsToFields(card){
   retreat:card.retreat??'',illustrator:card.illustrator||'',
   regulationMark:card.regulationMark||'',
   dexId:Array.isArray(card.dexId)?card.dexId.join(', '):(card.dexId||''),
-  abilities,attacks,effect:effects.join('\\n\\n'),
+  abilities,attacks,effect:effects.join('\n\n'),
   languageCode:card.__lang||''
  };
 }
