@@ -1,15 +1,25 @@
 const API='https://api.tcgdex.net/v2';
-export const API_LANGS=['es','en','ja','ko','fr','de','it','pt','zh-cn','zh-tw','th','id'];
-// En automático consultamos todos los idiomas disponibles en TCGdex.
+export const API_LANGS=['es','es-mx','en','ja','ko','fr','de','it','pt-br','zh-cn','zh-tw','th','id'];
+// Catálogos por idioma: la cobertura cambia según las traducciones disponibles.
 const AUTO_LANGS=API_LANGS;
-const clean=s=>String(s||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]/g,'');
-function numberKey(s){return String(s||'').toLowerCase().replace(/\s/g,'').replace(/^0+(?=\d)/,'')}
+// Conserva letras Unicode para que japonés, coreano y chino no se conviertan en cadenas vacías.
+const clean=s=>String(s||'').normalize('NFKC').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLocaleLowerCase().replace(/[^\p{L}\p{N}]/gu,'');
+function numberKey(s){return String(s||'').toUpperCase().replace(/\s/g,'').replace(/^0+(?=\d)/,'')}
+function numberCandidates(value){
+ const raw=String(value||'').trim().toUpperCase().replace(/\s/g,'');
+ if(!raw)return [];
+ const values=[raw],beforeSlash=raw.split('/')[0];
+ if(beforeSlash&&beforeSlash!==raw)values.push(beforeSlash);
+ const prefix=beforeSlash.match(/^(?:TG|GG|SVP|SWSH|SM|XY|BW|DP|HGSS|PR|RC)(.*)$/);
+ if(prefix?.[1])values.push(prefix[1]);
+ return [...new Set(values.filter(Boolean))];
+}
 function scoreCard(card,name,number){
  const wanted=clean(name),actual=clean(card.name);
  let score=0;
- if(actual===wanted)score+=120;
- else if(actual.startsWith(wanted)||wanted.startsWith(actual))score+=65;
- else if(actual.includes(wanted)||wanted.includes(actual))score+=35;
+ if(wanted&&actual===wanted)score+=120;
+ else if(wanted&&(actual.startsWith(wanted)||wanted.startsWith(actual)))score+=65;
+ else if(wanted&&(actual.includes(wanted)||wanted.includes(actual)))score+=35;
  const a=numberKey(number),b=numberKey(card.localId);
  if(a&&b){if(a===b)score+=130;else if(a.split('/')[0]===b)score+=75;else if(a.replace(/\/\d+$/,'')===b)score+=40}
  if(card.image)score+=2;
