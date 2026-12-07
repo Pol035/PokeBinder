@@ -3,7 +3,7 @@ import {searchCards,getCardDetails,detailsToFields} from './catalog.js';
 import {loadCollection,saveCollection,exportCollection,importCollection} from './storage.js';
 
 const $=id=>document.getElementById(id);
-let photo=null,collection=loadCollection(),matches=[];
+let photo=null,collection=loadCollection(),matches=[],cameraStream=null,cameraFrame=0,cameraReady=false;
 const fields=['name','set','number','rarity','variant','stage','family','kind','elementType','functionType','effect','languageCode'];
 const VARIANT_ORDER=['normal','ex','gx','v','vmax','vstar','radiante','shiny','rainbow','promo','otras'];
 function status(s){$('progress').textContent=s}
@@ -34,8 +34,54 @@ function previewPosition(){
  const page=Math.floor((pos-1)/9)+1,slot=((pos-1)%9)+1;
  status('Posición prevista: '+pos+' · Página '+page+' · Hueco '+slot+'. Se confirmará al guardar.');
 }
-$('photo').addEventListener('change',e=>{photo=e.target.files?.[0]||null;$('recognize').disabled=!photo;if(photo){$('preview').src=URL.createObjectURL(photo);$('preview').style.display='block';status('Imagen lista. Pulsa «Analizar carta».')}});
-$('recognize').addEventListener('click',async()=>{if(!photo)return;$('recognize').disabled=true;try{status('Preparando el lector…');const lang=$('language').value;const ocr=await readCard(photo,lang,p=>status('Leyendo la carta… '+p+'%'));const name=extractName(ocr.titleTight)||extractName(ocr.title)||extractName(ocr.full);const number=extractNumber(ocr.bottom+' '+ocr.full);$('name').value=name;$('number').value=number;$('effect').value=ocr.text||'';$('languageCode').value=ocr.languageWasGuessed?'':(ocr.detectedLanguage||'');if(name)previewPosition();status('Lectura terminada. Buscando coincidencias…');await lookup(name,ocr.detectedLanguage,number);if(ocr.languageWasGuessed)status('Lectura inicial terminada. No se pudo confirmar el idioma automáticamente; selecciona el idioma correcto si el texto está mal.');else status('Lectura terminada ('+ocr.detectedLanguage+'). Comprueba los resultados y elige la imagen correcta.')}catch(e){status('No se pudo analizar: '+e.message)}finally{$('recognize').disabled=false}});
+function usePhoto(file){photo=file||null;$('recognize').disabled=!photo;if(photo){$('preview').src=URL.createObjectURL(photo);$('preview').style.display='block';status('Imagen lista. Pulsa «Analizar carta».')}}
+$('photo').addEventListener('change',e=>usePhoto(e.target.files?.[0]));
+async function startCamera(){
+ try{
+  cameraStream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'},width:{ideal:1280},height:{ideal:720}},audio:false});
+  $('cameraVideo').srcObject=cameraStream;$('cameraPanel').hidden=false;
+  await $('cameraVideo').play();status('Cámara abierta. Coloca la carta dentro del marco.');
+  cameraCheck();
+ }catch(e){status('No se pudo abrir la cámara. Comprueba el permiso de cámara y usa «Elegir foto existente».')}
+}
+function stopCamera(){
+ if(cameraFrame)cancelAnimationFrame(cameraFrame);cameraFrame=0;
+ if(cameraStream)cameraStream.getTracks().forEach(t=>t.stop());
+ cameraStream=null;$('cameraVideo').srcObject=null;$('cameraPanel').hidden=true;
+}
+function luminance(data,x,y,w){const i=(y*w+x)*4;return .299*data[i]+.587*data[i+1]+.114*data[i+2]}
+function cameraCheck(){
+ const video=$('cameraVideo');
+ if(!cameraStream||video.readyState<2){cameraFrame=requestAnimationFrame(cameraCheck);return}
+ const canvas=document.createElement('canvas');canvas.width=160;canvas.height=120;
+ const ctx=canvas.getContext('2d',{willReadFrequently:true});ctx.drawImage(video,0,0,160,120);
+ const data=ctx.getImageData(0,0,160,120).data;
+ // Compara el contraste a ambos lados de los cuatro bordes de la guía.
+ const x0=28,x1=132,y0=7,y1=113,checks=[[],[],[],[]];
+ for(let i=0;i<24;i++){
+  const t=(i+1)/25,x=Math.round(x0+(x1-x0)*t),y=Math.round(y0+(y1-y0)*t);
+  checks[0].push(Math.abs(luminance(data,x,y0-3,160)-luminance(data,x,y0+3,160)));
+  checks[1].push(Math.abs(luminance(data,x,y1-3,160)-luminance(data,x,y1+3,160)));
+  checks[2].push(Math.abs(luminance(data,x0-3,y,160)-luminance(data,x0+3,y,160)));
+  checks[3].push(Math.abs(luminance(data,x1-3,y,160)-luminance(data,x1+3,y,160)));
+ }
+ const edges=checks.map(arr=>arr.filter(v=>v>17).length/arr.length);
+ cameraReady=edges.filter(v=>v>.62).length>=3;
+ $('cameraGuide').classList.toggle('ready',cameraReady);
+ $('capture').disabled=!cameraReady;
+ $('cameraStatus').textContent=cameraReady?'¡Encuadre correcto! Ya puedes hacer la foto.':'Ajusta la carta: centra los cuatro bordes dentro del marco.';
+ cameraFrame=requestAnimationFrame(cameraCheck);
+}
+$('startCamera').addEventListener('click',startCamera);
+$('closeCamera').addEventListener('click',stopCamera);
+$('capture').addEventListener('click',()=>{
+ if(!cameraReady||!cameraStream)return;
+ const video=$('cameraVideo'),canvas=document.createElement('canvas');
+ canvas.width=video.videoWidth;canvas.height=video.videoHeight;
+ canvas.getContext('2d').drawImage(video,0,0);
+ canvas.toBlob(blob=>{if(blob){usePhoto(new File([blob],'pokebinder-capture.jpg',{type:'image/jpeg'}));stopCamera()}},'image/jpeg',.92);
+});
+$('recognize').addEventListener('click',async()=>{if(!photo)return;$('recognize').disabled=true;try{status('Preparando el lector…');const lang=$('language').value;const ocr=await readCard(photo,lang,p=>status('Leyendo la carta… '+p+'%'));const name=extractName(ocr.titleTight)||extractName(ocr.title)||extractName(ocr.full);const number=extractNumber(ocr.bottom+' '+ocr.full);$('name').value=name;$('number').value=number;$('effect').value=ocr.text||'';$('languageCode').value=ocr.languageWasGuessed?'':(ocr.detectedLanguage||'');if(name)previewPosition();status('Lectura terminada. Buscando coincidencias…');await lookup(name,ocr.detectedLanguage,number);if(ocr.languageWasGuessed)status('No se detectó un alfabeto asiático: se usó español/inglés. Comprueba el texto.');else status('Idioma detectado automáticamente: '+({ja:'japonés',ko:'coreano',th:'tailandés','zh-cn':'chino'}[ocr.detectedLanguage]||ocr.detectedLanguage)+'. Comprueba los resultados y elige la imagen correcta.')}catch(e){status('No se pudo analizar: '+e.message)}finally{$('recognize').disabled=false}});
 async function lookup(name=value('name'),lang=$('language').value,number=value('number')){
  if(!name||name.length<2){status('No he podido leer un nombre claro. Escríbelo manualmente y vuelve a buscar.');return}
  status('Buscando en el catálogo Pokémon…');matches=await searchCards(name,lang==='auto'?'auto':lang,number);renderMatches();
