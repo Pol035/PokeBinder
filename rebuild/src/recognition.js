@@ -82,7 +82,7 @@ export async function readCard(file,language,onProgress=()=>{}){
  }
  const all=output.titleTight+' '+output.bottom+' '+output.text;
  const detectedLanguage=selected==='auto'?'es':selected;
- return {...output,detectedLanguage,languageWasGuessed:language==='auto'&&selected==='auto',scriptDetected:language==='auto'&&selected!=='auto'};
+ return {...output,full:all,detectedLanguage,languageWasGuessed:language==='auto'&&selected==='auto',scriptDetected:language==='auto'&&selected!=='auto'};
 }
 const NOISE=/^(pokemon|pok[eé]mon|basic|stage\s*[123]|fase\s*[123]|stufe\s*[123]|hp\s*\d*|ps\s*\d*|weakness|resistance|retreat|debilidad|resistencia|retirada|illustrator|illus\.?|no\.?|n[ºo]\.?|\d+)$/i;
 export function extractName(text){
