@@ -4,7 +4,7 @@ import {loadCollection,saveCollection,exportCollection,importCollection} from '.
 
 const $=id=>document.getElementById(id);
 let photo=null,collection=loadCollection(),matches=[];
-const fields=['name','set','number','rarity','variant','stage','family','kind','effect','languageCode'];
+const fields=['name','set','number','rarity','variant','stage','family','kind','elementType','functionType','effect','languageCode'];
 const VARIANT_ORDER=['normal','ex','gx','v','vmax','vstar','radiante','shiny','rainbow','promo','otras'];
 function status(s){$('progress').textContent=s}
 function value(id){return $(id).value.trim()}
