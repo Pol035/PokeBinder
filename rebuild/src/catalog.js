@@ -15,28 +15,42 @@ function scoreCard(card,name,number){
  if(card.image)score+=2;
  return score;
 }
+const listCache=new Map();
+async function fetchCardList(lang,field,value){
+ const key=lang+'|'+field+'|'+value.toLocaleLowerCase();
+ const cached=listCache.get(key);
+ if(cached&&Date.now()-cached.time<10*60*1000)return cached.data;
+ try{
+  const url=API+'/'+lang+'/cards?'+encodeURIComponent(field)+'='+encodeURIComponent(value);
+  const res=await fetch(url,{headers:{Accept:'application/json'}});
+  if(!res.ok)return [];
+  const data=await res.json(),cards=Array.isArray(data)?data.map(item=>({...item,__lang:lang})):[];
+  listCache.set(key,{time:Date.now(),data:cards});return cards;
+ }catch(e){console.warn('Catalog search failed',lang,field,e);return []}
+}
 export async function searchCards(name,language='es',number=''){
- const query=String(name||'').trim();
- if(query.length<2)return [];
+ const query=String(name||'').trim(),nums=numberCandidates(number);
+ if(query.length<2&&!nums.length)return [];
  const langs=language==='auto'?AUTO_LANGS:[language];
- const results=await Promise.all(langs.map(async lang=>{
-  try{
-   const res=await fetch(API+'/'+lang+'/cards?name='+encodeURIComponent(query),{headers:{Accept:'application/json'}});
-   if(!res.ok)return [];
-   const data=await res.json();
-   return Array.isArray(data)?data.map(item=>({...item,__lang:lang})):[];
-  }catch(e){console.warn('Catalog search failed',lang,e);return []}
- }));
+ const nameResults=query.length>=2?await Promise.all(langs.map(lang=>fetchCardList(lang,'name',query))):[];
+ let candidates=nameResults.flat();
+ const wantedNums=nums.map(numberKey);
+ const hasNumberMatch=candidates.some(card=>wantedNums.includes(numberKey(card.localId)));
+ // Si el OCR ha confundido el nombre o no coincide el número, buscamos también por número de colección.
+ if(nums.length&&!hasNumberMatch){
+  const numberResults=await Promise.all(langs.flatMap(lang=>nums.map(n=>fetchCardList(lang,'localId',n))));
+  candidates=candidates.concat(numberResults.flat());
+ }
  const unique=new Map();
- for(const card of results.flat()){
-  const key=card.id||card.__lang+'-'+card.name+'-'+card.localId;
+ for(const card of candidates){
+  const key=card.__lang+'|'+(card.id||card.name+'-'+card.localId);
   const previous=unique.get(key);
   if(!previous||scoreCard(card,query,number)>scoreCard(previous,query,number))unique.set(key,card);
  }
  return [...unique.values()]
   .map(card=>({...card,__score:scoreCard(card,query,number)}))
   .sort((a,b)=>b.__score-a.__score||String(a.name).localeCompare(String(b.name)))
-  .slice(0,30);
+  .slice(0,40);
 }
 export async function getCardDetails(card){
  if(!card?.id||!card?.__lang)return card;
@@ -93,24 +107,25 @@ function functionOf(card){
  return roles.join(' · ');
 }
 export function detailsToFields(card){
- const effects=[];
- if(card.description)effects.push(card.description);
- for(const ability of card.abilities||[]){
-  const line=[ability.type,ability.name,ability.effect].filter(Boolean).join(' — ');
-  if(line)effects.push(line);
- }
- for(const attack of card.attacks||[]){
-  const line=[attack.name,attack.effect,attack.damage?'Daño: '+attack.damage:''].filter(Boolean).join(' — ');
-  if(line)effects.push(line);
- }
- if(card.effect)effects.push(card.effect);
+ const abilities=(card.abilities||[]).map(a=>[a.type,a.name,a.effect].filter(Boolean).join(' — ')).filter(Boolean).join('\\n\\n');
+ const attacks=(card.attacks||[]).map(a=>{
+  const cost=Array.isArray(a.cost)&&a.cost.length?'Coste: '+a.cost.join(', '):'';
+  return [a.name,cost,a.effect,a.damage?'Daño: '+a.damage:''].filter(Boolean).join(' — ');
+ }).filter(Boolean).join('\\n\\n');
+ const weakness=(card.weaknesses||[]).map(x=>[x.type,x.value].filter(Boolean).join(' ')).join(', ');
+ const resistance=(card.resistances||[]).map(x=>[x.type,x.value].filter(Boolean).join(' ')).join(', ');
+ const effects=[card.effect,card.description,card.item?.effect].filter(Boolean);
  const evolve=card.evolveFrom||'';
  const stage=card.stage||card.evolutionStage||'';
  return {
   name:card.name||'',set:card.set?.name||'',number:card.localId||'',
   rarity:card.rarity||'',variant:guessVariant(card),stage,
   family:evolve,kind:kindOf(card),elementType:elementTypeOf(card),
-  functionType:functionOf(card),effect:[...new Set(effects)].join('\n\n'),
+  functionType:functionOf(card),hp:card.hp??'',weakness,resistance,
+  retreat:card.retreat??'',illustrator:card.illustrator||'',
+  regulationMark:card.regulationMark||'',
+  dexId:Array.isArray(card.dexId)?card.dexId.join(', '):(card.dexId||''),
+  abilities,attacks,effect:effects.join('\\n\\n'),
   languageCode:card.__lang||''
  };
 }
