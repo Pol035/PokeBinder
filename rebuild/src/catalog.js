@@ -1,10 +1,9 @@
 const API='https://api.tcgdex.net/v2';
 export const API_LANGS=['es','en','ja','ko','fr','de','it','pt','zh-cn','zh-tw','th','id'];
 // En automático consultamos todos los idiomas disponibles en TCGdex.
-// Las peticiones se hacen en paralelo y se combinan para no depender de una sola traducción.
 const AUTO_LANGS=API_LANGS;
-const clean=s=>String(s||'').normalize('NFD').replace(/[\\u0300-\\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]/g,'');
-function numberKey(s){return String(s||'').toLowerCase().replace(/\\s/g,'').replace(/^0+(?=\\d)/,'')}
+const clean=s=>String(s||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]/g,'');
+function numberKey(s){return String(s||'').toLowerCase().replace(/\s/g,'').replace(/^0+(?=\d)/,'')}
 function scoreCard(card,name,number){
  const wanted=clean(name),actual=clean(card.name);
  let score=0;
@@ -12,7 +11,7 @@ function scoreCard(card,name,number){
  else if(actual.startsWith(wanted)||wanted.startsWith(actual))score+=65;
  else if(actual.includes(wanted)||wanted.includes(actual))score+=35;
  const a=numberKey(number),b=numberKey(card.localId);
- if(a&&b){if(a===b)score+=130;else if(a.split('/')[0]===b)score+=75;else if(a.replace(/\\/\\d+$/,'')===b)score+=40}
+ if(a&&b){if(a===b)score+=130;else if(a.split('/')[0]===b)score+=75;else if(a.replace(/\/\d+$/,'')===b)score+=40}
  if(card.image)score+=2;
  return score;
 }
@@ -49,12 +48,12 @@ export async function getCardDetails(card){
 }
 function guessVariant(card){
  const original=String(card.name||'');
- if(/\\bex\\b/i.test(original))return 'ex';
+ if(/\bex\b/i.test(original))return 'ex';
  const text=[card.name,card.suffix,card.rarity].filter(Boolean).join(' ').toUpperCase();
  const tests=[
-  ['VMAX',/\\bVMAX\\b/],['VSTAR',/\\bVSTAR\\b/],['V-UNION',/V-UNION/],
+  ['VMAX',/\bVMAX\b/],['VSTAR',/\bVSTAR\b/],['V-UNION',/V-UNION/],
   ['RADIANT',/RADIANT|RADIANTE/],['SHINY',/SHINY|SHINING/],['RAINBOW',/RAINBOW/],
-  ['GX',/\\bGX\\b/],['EX',/\\bEX\\b/],['V',/\\bV\\b/],['PROMO',/PROMO/]
+  ['GX',/\bGX\b/],['EX',/\bEX\b/],['V',/\bV\b/],['PROMO',/PROMO/]
  ];
  for(const [label,re] of tests)if(re.test(text))return label;
  if(card.variants?.includes?.('Holo'))return 'Holo';
@@ -111,7 +110,7 @@ export function detailsToFields(card){
   name:card.name||'',set:card.set?.name||'',number:card.localId||'',
   rarity:card.rarity||'',variant:guessVariant(card),stage,
   family:evolve,kind:kindOf(card),elementType:elementTypeOf(card),
-  functionType:functionOf(card),effect:[...new Set(effects)].join('\\n\\n'),
+  functionType:functionOf(card),effect:[...new Set(effects)].join('\n\n'),
   languageCode:card.__lang||''
  };
 }
