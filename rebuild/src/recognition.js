@@ -1,5 +1,5 @@
 const CDN='https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js';
-const LANGS={auto:'eng+spa',es:'spa',en:'eng',ja:'jpn',ko:'kor',fr:'fra',de:'deu',it:'ita',pt:'por','zh-cn':'chi_sim','zh-tw':'chi_tra',th:'tha',id:'ind'};
+const LANGS={auto:'eng+spa',es:'spa',en:'eng',ja:'jpn',ko:'kor',fr:'fra',de:'deu',it:'ita',pt:'por','pt-br':'por','zh-cn':'chi_sim','zh-tw':'chi_tra',th:'tha',id:'ind'};
 const SCRIPT_PROBE='jpn+kor+chi_sim+chi_tra+tha';
 let scriptPromise=null;
 const workers=new Map();
