@@ -4,7 +4,7 @@ import {loadCollection,saveCollection,exportCollection,importCollection} from '.
 
 const $=id=>document.getElementById(id);
 let photo=null,collection=loadCollection(),matches=[],cameraStream=null,cameraFrame=0,cameraReady=false;
-const fields=['name','set','number','rarity','variant','stage','family','kind','elementType','functionType','effect','languageCode'];
+const fields=['name','set','number','rarity','variant','stage','family','kind','elementType','functionType','hp','weakness','resistance','retreat','illustrator','regulationMark','dexId','abilities','attacks','effect','languageCode'];
 const VARIANT_ORDER=['normal','ex','gx','v','vmax','vstar','radiante','shiny','rainbow','promo','otras'];
 function status(s){$('progress').textContent=s}
 function value(id){return $(id).value.trim()}
@@ -52,34 +52,49 @@ function stopCamera(){
 function luminance(data,x,y,w){const i=(y*w+x)*4;return .299*data[i]+.587*data[i+1]+.114*data[i+2]}
 function cameraCheck(){
  const video=$('cameraVideo');
- if(!cameraStream||video.readyState<2){cameraFrame=requestAnimationFrame(cameraCheck);return}
- const canvas=document.createElement('canvas');canvas.width=160;canvas.height=120;
- const ctx=canvas.getContext('2d',{willReadFrequently:true});ctx.drawImage(video,0,0,160,120);
- const data=ctx.getImageData(0,0,160,120).data;
- // Compara el contraste a ambos lados de los cuatro bordes de la guía.
- const x0=28,x1=132,y0=7,y1=113,checks=[[],[],[],[]];
+ if(!cameraStream||video.readyState<2||!video.videoWidth||!video.videoHeight){cameraFrame=requestAnimationFrame(cameraCheck);return}
+ // La guía se dibuja sobre una vista vertical 3:4. Recortamos el vídeo a esa misma proporción
+ // para que las coordenadas del detector coincidan con el marco que ve la persona.
+ const canvas=document.createElement('canvas');canvas.width=160;canvas.height=213;
+ const ctx=canvas.getContext('2d',{willReadFrequently:true});
+ const targetAspect=160/213,vw=video.videoWidth,vh=video.videoHeight;
+ let sx=0,sy=0,sw=vw,sh=vh;
+ if(vw/vh>targetAspect){sw=vh*targetAspect;sx=(vw-sw)/2}
+ else{sh=vw/targetAspect;sy=(vh-sh)/2}
+ ctx.drawImage(video,sx,sy,sw,sh,0,0,160,213);
+ const data=ctx.getImageData(0,0,160,213).data;
+ // Marco 68% del ancho, proporción 63:88, centrado al 46% de la vista.
+ const x0=26,x1=134,y0=22,y1=174,checks=[[],[],[],[]];
  for(let i=0;i<24;i++){
   const t=(i+1)/25,x=Math.round(x0+(x1-x0)*t),y=Math.round(y0+(y1-y0)*t);
-  checks[0].push(Math.abs(luminance(data,x,y0-3,160)-luminance(data,x,y0+3,160)));
-  checks[1].push(Math.abs(luminance(data,x,y1-3,160)-luminance(data,x,y1+3,160)));
-  checks[2].push(Math.abs(luminance(data,x0-3,y,160)-luminance(data,x0+3,y,160)));
-  checks[3].push(Math.abs(luminance(data,x1-3,y,160)-luminance(data,x1+3,y,160)));
+  checks[0].push(Math.abs(luminance(data,x,y0-5,160)-luminance(data,x,y0+5,160)));
+  checks[1].push(Math.abs(luminance(data,x,y1-5,160)-luminance(data,x,y1+5,160)));
+  checks[2].push(Math.abs(luminance(data,x0-5,y,160)-luminance(data,x0+5,y,160)));
+  checks[3].push(Math.abs(luminance(data,x1-5,y,160)-luminance(data,x1+5,y,160)));
  }
- const edges=checks.map(arr=>arr.filter(v=>v>17).length/arr.length);
- cameraReady=edges.filter(v=>v>.62).length>=3;
+ // Umbral más permisivo: basta con detectar dos lados con contraste moderado.
+ const edges=checks.map(arr=>arr.filter(v=>v>10).length/arr.length);
+ cameraReady=edges.filter(v=>v>.28).length>=2;
  $('cameraGuide').classList.toggle('ready',cameraReady);
  $('capture').disabled=!cameraReady;
- $('cameraStatus').textContent=cameraReady?'¡Encuadre correcto! Ya puedes hacer la foto.':'Ajusta la carta: centra los cuatro bordes dentro del marco.';
+ $('cameraStatus').textContent=cameraReady?'¡La carta está suficientemente encuadrada! Ya puedes hacer la foto.':'Acerca y centra la carta dentro del marco. No hace falta un encuadre perfecto.';
  cameraFrame=requestAnimationFrame(cameraCheck);
 }
 $('startCamera').addEventListener('click',startCamera);
 $('closeCamera').addEventListener('click',stopCamera);
 $('capture').addEventListener('click',()=>{
  if(!cameraReady||!cameraStream)return;
- const video=$('cameraVideo'),canvas=document.createElement('canvas');
- canvas.width=video.videoWidth;canvas.height=video.videoHeight;
- canvas.getContext('2d').drawImage(video,0,0);
- canvas.toBlob(blob=>{if(blob){usePhoto(new File([blob],'pokebinder-capture.jpg',{type:'image/jpeg'}));stopCamera()}},'image/jpeg',.92);
+ const video=$('cameraVideo'),canvas=document.createElement('canvas'),ctx=canvas.getContext('2d');
+ const targetAspect=160/213,vw=video.videoWidth,vh=video.videoHeight;
+ let sx=0,sy=0,sw=vw,sh=vh;
+ if(vw/vh>targetAspect){sw=vh*targetAspect;sx=(vw-sw)/2}
+ else{sh=vw/targetAspect;sy=(vh-sh)/2}
+ // Recorte con margen extra para que pequeñas desviaciones no corten los bordes de la carta.
+ const rx=.11,ry=.05,rw=.78,rh=.82;
+ const cropX=sx+sw*rx,cropY=sy+sh*ry,cropW=sw*rw,cropH=sh*rh;
+ canvas.width=900;canvas.height=Math.round(900*cropH/cropW);
+ ctx.drawImage(video,cropX,cropY,cropW,cropH,0,0,canvas.width,canvas.height);
+ canvas.toBlob(blob=>{if(blob){usePhoto(new File([blob],'pokebinder-capture.jpg',{type:'image/jpeg'}));stopCamera()}},'image/jpeg',.94);
 });
 $('recognize').addEventListener('click',async()=>{if(!photo)return;$('recognize').disabled=true;try{status('Preparando el lector…');const lang=$('language').value;const ocr=await readCard(photo,lang,p=>status('Leyendo la carta… '+p+'%'));const name=extractName(ocr.titleTight)||extractName(ocr.title)||extractName(ocr.full);const number=extractNumber(ocr.bottom+' '+ocr.full);$('name').value=name;$('number').value=number;$('effect').value=ocr.text||'';$('languageCode').value=ocr.languageWasGuessed?'':(ocr.detectedLanguage||'');if(name)previewPosition();status('Lectura terminada. Buscando coincidencias…');await lookup(name,ocr.detectedLanguage,number);if(ocr.languageWasGuessed)status('No se detectó un alfabeto asiático: se usó español/inglés. Comprueba el texto.');else status('Idioma detectado automáticamente: '+({ja:'japonés',ko:'coreano',th:'tailandés','zh-cn':'chino'}[ocr.detectedLanguage]||ocr.detectedLanguage)+'. Comprueba los resultados y elige la imagen correcta.')}catch(e){status('No se pudo analizar: '+e.message)}finally{$('recognize').disabled=false}});
 async function lookup(name=value('name'),lang=$('language').value,number=value('number')){
