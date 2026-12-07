@@ -103,7 +103,7 @@ function imageUrl(card){
 }
 function imageHash(source,isUrl=false){
  return new Promise(resolve=>{
-  const img=new Image();
+  const img=new Image(),objectUrl=isUrl?'':URL.createObjectURL(source);
   if(isUrl)img.crossOrigin='anonymous';
   img.onload=()=>{
    try{
@@ -118,9 +118,10 @@ function imageHash(source,isUrl=false){
     const bits=[];for(let y=0;y<h;y++)for(let x=0;x<8;x++)bits.push(gray[y*w+x]>gray[y*w+x+1]?1:0);
     resolve(bits);
    }catch(e){resolve(null)}
+   finally{if(objectUrl)URL.revokeObjectURL(objectUrl)}
   };
-  img.onerror=()=>resolve(null);
-  if(isUrl)img.src=source;else img.src=URL.createObjectURL(source);
+  img.onerror=()=>{if(objectUrl)URL.revokeObjectURL(objectUrl);resolve(null)};
+  img.src=isUrl?source:objectUrl;
  });
 }
 function hashSimilarity(a,b){
@@ -169,7 +170,7 @@ async function lookup(name=value('name'),lang=$('language').value,number=value('
  status(matches.length?'He encontrado '+matches.length+' candidatas, ordenadas por nombre, número, tipo, ataques y parecido visual. Comprueba la primera y las siguientes.':'No hay coincidencias suficientes. Corrige el nombre o prueba otra foto.');
 }
 $('matches').addEventListener('click',async e=>{const btn=e.target.closest('[data-index]');if(!btn)return;const card=matches[Number(btn.dataset.index)];btn.disabled=true;btn.textContent='Cargando…';try{const detail=await getCardDetails(card);fill(detailsToFields(detail));$('language').value=detail.__lang||$('language').value;previewPosition();status('Ficha completada desde el catálogo. Comprueba los campos antes de guardar.')}catch(e){status('No se pudieron cargar todos los detalles; puedes completar la ficha manualmente.')}finally{btn.disabled=false;btn.textContent='Usar esta carta'}});
-function renderMatches(){$('matches').innerHTML=matches.length?matches.map((c,i)=>{const img=c.image?(c.image.endsWith('/high')?c.image+'.webp':c.image+'/high.webp'):'';return '<article class="match">'+(img?'<img loading="lazy" src="'+safe(img)+'" alt="Imagen de '+safe(c.name)+'" onerror="this.style.display=\'none\'">':'')+'<strong>'+safe(c.name)+'</strong><small>Expansión: '+safe(c.set?.name||'Sin dato')+'<br>Número: '+safe(c.localId||'Sin dato')+'<br>Idioma: '+safe(c.__lang)+'</small><button data-index="'+i+'">Usar esta carta</button></article>'}).join(''):'<p class="hint">No hay resultados todavía. Corrige el nombre o selecciona otro idioma.</p>'}
+function renderMatches(){$('matches').innerHTML=matches.length?matches.map((c,i)=>{const img=imageUrl(c);return '<article class="match">'+(img?'<img loading="lazy" src="'+safe(img)+'" alt="Imagen de '+safe(c.name)+'" onerror="this.style.display=\\'none\\'">':'')+'<strong>'+safe(c.name)+'</strong><small>Expansión: '+safe(c.set?.name||'Sin dato')+'<br>Número: '+safe(c.localId||'Sin dato')+'<br>Idioma: '+safe(c.__lang)+'<br>Parecido visual: '+(c.__visual?c.__visual+'%':'sin comparar')+'</small><button data-index="'+i+'">Usar esta carta</button></article>'}).join(''):'<p class="hint">No hay resultados todavía. Corrige el nombre o selecciona otro idioma.</p>'}
 function compressPhoto(file){return new Promise(resolve=>{if(!file){resolve('');return}const img=new Image(),url=URL.createObjectURL(file);img.onload=()=>{const scale=Math.min(1,500/Math.max(img.width,img.height)),canvas=document.createElement('canvas');canvas.width=Math.round(img.width*scale);canvas.height=Math.round(img.height*scale);canvas.getContext('2d').drawImage(img,0,0,canvas.width,canvas.height);URL.revokeObjectURL(url);resolve(canvas.toDataURL('image/jpeg',.72))};img.onerror=()=>{URL.revokeObjectURL(url);resolve('')};img.src=url})}
 $('suggestPosition').addEventListener('click',previewPosition);
 $('save').addEventListener('click',async()=>{
