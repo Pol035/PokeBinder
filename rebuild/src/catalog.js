@@ -1,8 +1,10 @@
 const API='https://api.tcgdex.net/v2';
 export const API_LANGS=['es','en','ja','ko','fr','de','it','pt','zh-cn','zh-tw','th','id'];
-const AUTO_LANGS=['es','en','fr','de','it','pt'];
-const clean=s=>String(s||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]/g,'');
-function numberKey(s){return String(s||'').toLowerCase().replace(/\s/g,'').replace(/^0+(?=\d)/,'')}
+// En automático consultamos todos los idiomas disponibles en TCGdex.
+// Las peticiones se hacen en paralelo y se combinan para no depender de una sola traducción.
+const AUTO_LANGS=API_LANGS;
+const clean=s=>String(s||'').normalize('NFD').replace(/[\\u0300-\\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]/g,'');
+function numberKey(s){return String(s||'').toLowerCase().replace(/\\s/g,'').replace(/^0+(?=\\d)/,'')}
 function scoreCard(card,name,number){
  const wanted=clean(name),actual=clean(card.name);
  let score=0;
@@ -10,7 +12,7 @@ function scoreCard(card,name,number){
  else if(actual.startsWith(wanted)||wanted.startsWith(actual))score+=65;
  else if(actual.includes(wanted)||wanted.includes(actual))score+=35;
  const a=numberKey(number),b=numberKey(card.localId);
- if(a&&b){if(a===b)score+=100;else if(a.split('/')[0]===b)score+=65;else if(a.replace(/\/\d+$/,'')===b)score+=35}
+ if(a&&b){if(a===b)score+=130;else if(a.split('/')[0]===b)score+=75;else if(a.replace(/\\/\\d+$/,'')===b)score+=40}
  if(card.image)score+=2;
  return score;
 }
@@ -35,7 +37,7 @@ export async function searchCards(name,language='es',number=''){
  return [...unique.values()]
   .map(card=>({...card,__score:scoreCard(card,query,number)}))
   .sort((a,b)=>b.__score-a.__score||String(a.name).localeCompare(String(b.name)))
-  .slice(0,24);
+  .slice(0,30);
 }
 export async function getCardDetails(card){
  if(!card?.id||!card?.__lang)return card;
@@ -47,14 +49,12 @@ export async function getCardDetails(card){
 }
 function guessVariant(card){
  const original=String(card.name||'');
- if(/\bex\b/.test(original))return 'ex';
- if(/\bEX\b/.test(original))return 'EX';
+ if(/\\bex\\b/i.test(original))return 'ex';
  const text=[card.name,card.suffix,card.rarity].filter(Boolean).join(' ').toUpperCase();
  const tests=[
-  ['VMAX',/\bVMAX\b/],['VSTAR',/\bVSTAR\b/],['V-UNION',/V-UNION/],
+  ['VMAX',/\\bVMAX\\b/],['VSTAR',/\\bVSTAR\\b/],['V-UNION',/V-UNION/],
   ['RADIANT',/RADIANT|RADIANTE/],['SHINY',/SHINY|SHINING/],['RAINBOW',/RAINBOW/],
-  ['GX',/\bGX\b/],['EX',/\bEX\b/],['ex',/\bEX\b/],['V',/\bV\b/],
-  ['PROMO',/PROMO/]
+  ['GX',/\\bGX\\b/],['EX',/\\bEX\\b/],['V',/\\bV\\b/],['PROMO',/PROMO/]
  ];
  for(const [label,re] of tests)if(re.test(text))return label;
  if(card.variants?.includes?.('Holo'))return 'Holo';
@@ -73,6 +73,26 @@ function kindOf(card){
  if(category==='energy')return card.energyType==='Special'?'Energía especial':'Energía básica';
  return 'Sin confirmar';
 }
+function elementTypeOf(card){
+ const types=Array.isArray(card.types)?card.types:[];
+ if(types.length)return types.join(' / ');
+ const energy=String(card.energyType||'');
+ if(energy&&energy!=='Basic'&&energy!=='Special')return energy;
+ return '';
+}
+function functionOf(card){
+ const category=String(card.category||'').toLowerCase();
+ const text=[card.description,card.effect,...(card.abilities||[]).map(x=>x.effect),...(card.attacks||[]).map(x=>x.effect)].filter(Boolean).join(' ').toLowerCase();
+ const roles=[];
+ if((card.attacks||[]).length)roles.push('Ataque');
+ if(/prevent|reduce|less damage|no damage|prevenir|reduce el daño|evita.*daño|heal|curar|recover/.test(text))roles.push('Defensa / curación');
+ if(/draw|search your deck|from your deck|attach.*energy|roba|busca en tu mazo|mazo|adjunta.*energía|acopla.*energía/.test(text))roles.push('Búsqueda / apoyo');
+ if(/increase.*damage|more damage|boost|damage.*plus|aumenta.*daño|más daño|potencia/.test(text))roles.push('Potenciación');
+ if(category==='trainer'&&!roles.length)roles.push('Efecto de Entrenador');
+ if(category==='energy'&&!roles.length)roles.push('Proporciona Energía');
+ if(category==='pokemon'&&!roles.length)roles.push('Combate');
+ return roles.join(' · ');
+}
 export function detailsToFields(card){
  const effects=[];
  if(card.description)effects.push(card.description);
@@ -90,7 +110,8 @@ export function detailsToFields(card){
  return {
   name:card.name||'',set:card.set?.name||'',number:card.localId||'',
   rarity:card.rarity||'',variant:guessVariant(card),stage,
-  family:evolve,kind:kindOf(card),effect:[...new Set(effects)].join('\n\n'),
+  family:evolve,kind:kindOf(card),elementType:elementTypeOf(card),
+  functionType:functionOf(card),effect:[...new Set(effects)].join('\\n\\n'),
   languageCode:card.__lang||''
  };
 }
