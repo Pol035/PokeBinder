@@ -44,11 +44,10 @@ export async function searchCards(name,language='es',number=''){
  const langs=language==='auto'?AUTO_LANGS:[language];
  const nameResults=query.length>=2?await Promise.all(langs.map(lang=>fetchCardList(lang,'name',query))):[];
  let candidates=nameResults.flat();
- const wantedNums=nums.map(numberKey);
- const hasNumberMatch=candidates.some(card=>wantedNums.includes(numberKey(card.localId)));
- // Si el OCR ha confundido el nombre o no coincide el número, buscamos también por número de colección.
- if(nums.length&&!hasNumberMatch){
-  const numberResults=await Promise.all(langs.flatMap(lang=>nums.map(n=>fetchCardList(lang,'localId',n))));
+ // El número de colección no depende del idioma: se consulta en todos los catálogos
+ // aunque el nombre haya producido resultados, para no perder la carta correcta.
+ if(nums.length){
+  const numberResults=await Promise.all(AUTO_LANGS.flatMap(lang=>nums.map(n=>fetchCardList(lang,'localId',n))));
   candidates=candidates.concat(numberResults.flat());
  }
  const unique=new Map();
@@ -60,7 +59,7 @@ export async function searchCards(name,language='es',number=''){
  return [...unique.values()]
   .map(card=>({...card,__score:scoreCard(card,query,number)}))
   .sort((a,b)=>b.__score-a.__score||String(a.name).localeCompare(String(b.name)))
-  .slice(0,40);
+  .slice(0,60);
 }
 export async function getCardDetails(card){
  if(!card?.id||!card?.__lang)return card;
