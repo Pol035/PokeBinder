@@ -126,9 +126,12 @@ $('recognize').addEventListener('click',async()=>{
 function imageUrl(card){
  if(!card?.image)return '';
  const raw=String(card.image).trim();
- if(/^https?:\/\//i.test(raw))return raw;
+ if(/^https?:\/\//i.test(raw)){
+  if(/\.(?:avif|webp|png|jpe?g)(?:\?.*)?$/i.test(raw))return raw;
+  return raw.replace(/\/$/,'')+'/high.webp';
+ }
  const cleanRaw=raw.replace(/\/$/,'');
- if(/\.webp(?:\?.*)?$/i.test(cleanRaw))return cleanRaw;
+ if(/\.(?:avif|webp|png|jpe?g)(?:\?.*)?$/i.test(cleanRaw))return cleanRaw;
  if(/\/high$/i.test(cleanRaw))return cleanRaw+'.webp';
  return cleanRaw+'/high.webp';
 }
