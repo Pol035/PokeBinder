@@ -117,15 +117,17 @@ $('recognize').addEventListener('click',async()=>{
   $('languageCode').value=ocr.languageWasGuessed?'':(ocr.detectedLanguage||'');
   if(name)previewPosition();
   status('Nombre leído: '+(name||'no confirmado')+(ocr.confidence?' · confianza OCR '+Math.round(ocr.confidence)+'%':'')+'. Buscando en el catálogo…');
-  await lookup(name,lang==='auto'?'auto':ocr.detectedLanguage,number,ocr);
+  await lookup(name,lang,number,ocr);
   if(ocr.languageWasGuessed)status('No se pudo confirmar el idioma automáticamente. Se buscaron coincidencias en varios idiomas; comprueba las imágenes.');
   else status('Lectura terminada. Comprueba nombre, número e imágenes antes de elegir una coincidencia.');
  }catch(e){status('No se pudo analizar: '+e.message)}
  finally{$('recognize').disabled=false}
 });
 function imageUrl(card){
- if(!card?.image)return '';
- const raw=String(card.image).trim();
+ if(!card)return '';
+ const pictureId=card.picture?.front?.image||card.variants?.find(v=>v.picture?.front?.image)?.picture?.front?.image||'';
+ const raw=String(card.image||(pictureId?'https://img.cardcorpus.com/s1/480/'+encodeURIComponent(pictureId)+'.avif':'')).trim();
+ if(!raw)return '';
  if(/^https?:\/\//i.test(raw)){
   if(/\.(?:avif|webp|png|jpe?g)(?:\?.*)?$/i.test(raw))return raw;
   return raw.replace(/\/$/,'')+'/high.webp';
@@ -201,7 +203,8 @@ function attackEvidenceScore(card,ocr){
  return Math.min(30,score);
 }
 async function lookup(name=value('name'),lang=$('language').value,number=value('number'),ocr=null){
- if((!name||name.length<2)&&!number){status('No he podido leer un nombre ni un número claros. Escríbelos manualmente y vuelve a buscar.');return}
+ const hasAlternativeTitle=(ocr?.titleAlternatives||[]).some(t=>String(t||'').trim().length>=3);
+ if((!name||name.length<2)&&!number&&!hasAlternativeTitle){status('No he podido leer un nombre ni un número claros. Prueba otra foto o escribe el nombre para buscarlo.');return}
  status('Buscando por nombre en CardCorpus (16 idiomas) y TCGdex…');
  let candidates=await searchCards(name,lang==='auto'?'auto':lang,number,ocr);
  // Carga detalles de un grupo corto para comparar tipo, elemento y nombres de ataques.
@@ -227,7 +230,7 @@ async function lookup(name=value('name'),lang=$('language').value,number=value('
  status(matches.length?'He encontrado '+matches.length+' candidatas, ordenadas por nombre, tipo, imagen y ataques, en ese orden. Comprueba la primera y las siguientes.':'No hay coincidencias suficientes. Corrige el nombre o prueba otra foto.');
 }
 $('matches').addEventListener('click',async e=>{const btn=e.target.closest('[data-index]');if(!btn)return;const card=matches[Number(btn.dataset.index)];btn.disabled=true;btn.textContent='Cargando…';try{const detail=await getCardDetails(card);fill(detailsToFields(detail));$('language').value=detail.__lang||$('language').value;previewPosition();status('Ficha completada desde el catálogo. Comprueba los campos antes de guardar.')}catch(e){status('No se pudieron cargar todos los detalles; puedes completar la ficha manualmente.')}finally{btn.disabled=false;btn.textContent='Usar esta carta'}});
-function renderMatches(){$('matches').innerHTML=matches.length?matches.map((c,i)=>{const img=imageUrl(c);return '<article class="match">'+(img?'<img loading="lazy" src="'+safe(img)+'" alt="Imagen de '+safe(c.name)+'" onerror="this.style.display=&#39;none&#39;">':'')+'<strong>'+safe(c.name)+'</strong><small>Expansión: '+safe(c.set?.name||'Sin dato')+'<br>Número: '+safe(c.localId||'Sin dato')+'<br>Idioma: '+safe(c.__lang||c.__catalog||'Sin dato')+'<br>Fuente: '+(c.__provider==='cardcorpus'?'CardCorpus':'TCGdex')+'<br>Similitud visual aprox.: '+(c.__visual?c.__visual+'%':'sin comparar')+'</small><button data-index="'+i+'">Usar esta carta</button></article>'}).join(''):'<p class="hint">No hay resultados todavía. Corrige el nombre o selecciona otro idioma.</p>'}
+function renderMatches(){$('matches').innerHTML=matches.length?matches.map((c,i)=>{const img=imageUrl(c);return '<article class="match">'+(img?'<img loading="lazy" src="'+safe(img)+'" alt="Imagen de '+safe(c.name)+'" onerror="this.alt=&#39;Imagen no disponible&#39;;this.classList.add(&#39;image-error&#39;)">':'')+'<strong>'+safe(c.name)+'</strong><small>Expansión: '+safe(c.set?.name||'Sin dato')+'<br>Número: '+safe(c.localId||'Sin dato')+'<br>Idioma: '+safe(c.__lang||c.__catalog||'Sin dato')+'<br>Fuente: '+(c.__provider==='cardcorpus'?'CardCorpus':'TCGdex')+'<br>Similitud visual aprox.: '+(c.__visual?c.__visual+'%':'sin comparar')+'</small><button data-index="'+i+'">Usar esta carta</button></article>'}).join(''):'<p class="hint">No hay resultados todavía. Corrige el nombre o selecciona otro idioma.</p>'}
 function compressPhoto(file){return new Promise(resolve=>{if(!file){resolve('');return}const img=new Image(),url=URL.createObjectURL(file);img.onload=()=>{const scale=Math.min(1,500/Math.max(img.width,img.height)),canvas=document.createElement('canvas');canvas.width=Math.round(img.width*scale);canvas.height=Math.round(img.height*scale);canvas.getContext('2d').drawImage(img,0,0,canvas.width,canvas.height);URL.revokeObjectURL(url);resolve(canvas.toDataURL('image/jpeg',.72))};img.onerror=()=>{URL.revokeObjectURL(url);resolve('')};img.src=url})}
 $('suggestPosition').addEventListener('click',previewPosition);
 $('save').addEventListener('click',async()=>{
