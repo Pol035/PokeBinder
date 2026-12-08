@@ -152,11 +152,9 @@ async function searchCorpus(queries,language,detectedLanguage,number,onPartial){
 async function searchTcg(queries,language,detectedLanguage){
  const preferred=language==='auto'?[...new Set([detectedLanguage||'en','en','es','ja','ko'])]:[...new Set([language,'en','es','ja','ko'])];
  const langs=preferred.filter(l=>['en','es','ja','ko','fr','de','it','pt','zh-cn','zh-tw','th','id'].includes(l));
- const out=[];
- for(const q of queries.slice(0,3)){
-  const batches=await Promise.all(langs.map(l=>tcgList(l,q)));
-  out.push(...batches.flat());
- }
+ const tasks=queries.slice(0,3).flatMap(q=>langs.map(l=>tcgList(l,q)));
+ const batches=await Promise.all(tasks);
+ const out=batches.flat();
  return out.map(card=>({...card,__nameScore:Math.max(0,...queries.map(q=>scoreName(card,q)))})).filter(c=>c.__nameScore>=140);
 }
 function mergeKey(c){
@@ -165,7 +163,7 @@ function mergeKey(c){
  // La misma carta en distintos idiomas comparte set+número; se conserva
  // la mejor ficha disponible en lugar de llenar la lista con duplicados.
  const canonical=clean(c.englishName||c.name);
- return [canonical,set,num].join('|');
+ return set&&num?[set,num].join('|'):[canonical,set,num].join('|');
 }
 export async function searchCards(name,language='es',number='',ocr=null,onPartial=null){
  const queries=queryList(name,ocr),normalizedNumber=String(number||'').trim();
