@@ -97,10 +97,17 @@ async function recognizeVariants(worker,canvas,onProgress){
 }
 async function autoLanguage(img,onProgress){
  const header=makeCrop(img,[.04,.025,.92,.19],1500);
- const worker=await workerFor(SCRIPT_PROBE,onProgress);
- const result=await worker.recognize(enhance(header,'contrast'));
- const text=tidy(result.data.text),script=detectScript(text);
- return {language:script||'auto',headerText:text};
+ // Primero prueba español/inglés, que es el caso habitual y el más rápido.
+ const latinWorker=await workerFor('eng+spa',onProgress);
+ const latinResult=await latinWorker.recognize(enhance(header,'contrast'));
+ const latinText=tidy(latinResult.data.text);
+ const latinLetters=(latinText.match(/[A-Za-zÁÉÍÓÚÜÑáéíóúüñ]/g)||[]).length;
+ if(latinLetters>=3&&(Number(latinResult.data.confidence)||0)>=32)return {language:'auto',headerText:latinText};
+ // Solo descarga el reconocedor multiescritura cuando el encabezado no parece latino.
+ const scriptWorker=await workerFor(SCRIPT_PROBE,onProgress);
+ const scriptResult=await scriptWorker.recognize(enhance(header,'contrast'));
+ const text=tidy(scriptResult.data.text),script=detectScript(text);
+ return {language:script||'auto',headerText:text||latinText};
 }
 function bestTitleLine(text){
  const lines=String(text||'').split(/\n/).map(x=>x.replace(/[|]/g,'I').replace(/\b(?:HP|PS)\s*\d{1,3}\b/ig,' ').replace(/\b\d{1,3}\s*(?:HP|PS)\b/ig,' ').replace(/\s+\d{2,3}$/,' ').replace(/^(?:basic|básico|basico|stage\s*[12]|fase\s*[12])\s+/i,'').replace(/\s+/g,' ').trim()).filter(Boolean);
@@ -130,13 +137,10 @@ export async function readCard(file,language,onProgress=()=>{}){
  const numberCanvas=makeCrop(img,[.02,.82,.96,.17],1600);
  const numberResults=await recognizeVariants(worker,numberCanvas,onProgress);
  const bottom=numberResults.map(x=>x.text).sort((a,b)=>b.length-a.length)[0]||'';
- const bodyCanvas=makeCrop(img,[.035,.22,.93,.68],1600);
- const bodyResults=await recognizeVariants(worker,bodyCanvas,onProgress);
- const body=bodyResults[0]?.text||'';
  const detectedLanguage=selected==='auto'?'es':selected;
- const full=[nameCandidate,titleTight,bottom,body].filter(Boolean).join('\n');
+ const full=[nameCandidate,titleTight,bottom].filter(Boolean).join('\\n');
  return {
-  nameCandidate,titleTight,titleAlternatives,bottom,text:body,full,
+  nameCandidate,titleTight,titleAlternatives,bottom,text:'',full,
   detectedLanguage,languageWasGuessed:language==='auto'&&selected==='auto',
   scriptDetected:language==='auto'&&selected!=='auto',
   confidence:titleResults[0]?.confidence||0
