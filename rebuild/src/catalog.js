@@ -99,13 +99,16 @@ function queryList(name,ocr){
  return [...new Set([name,ocr?.nameCandidate,...(ocr?.titleAlternatives||[]).map(x=>String(x||'').split('\n')[0])]
   .map(x=>String(x||'').trim()).filter(x=>clean(x).length>=3))].slice(0,3);
 }
-function catalogOrder(language){
- if(language==='auto'||!language)return ['english','japanese','korean','spanish'];
+function catalogOrder(language,detectedLanguage){
+ if(language==='auto'||!language){
+  const detected=LANG_TO_CATALOG[detectedLanguage]||'english';
+  return [...new Set([detected,'english','japanese','korean','spanish'])];
+ }
  const preferred=LANG_TO_CATALOG[language]||'english';
  return [...new Set([preferred,'english','japanese','korean','spanish'])];
 }
-async function searchCorpus(queries,language){
- const priority=catalogOrder(language),first=await Promise.all(priority.map(corpusList));
+async function searchCorpus(queries,language,detectedLanguage){
+ const priority=catalogOrder(language,detectedLanguage),first=await Promise.all(priority.map(corpusList));
  let rows=first.flat();
  const scoreRows=items=>items.map(card=>({...card,__nameScore:Math.max(0,...queries.map(q=>scoreName(card,q)))}))
   .filter(card=>card.__nameScore>=140);
@@ -121,8 +124,8 @@ async function searchCorpus(queries,language){
  }
  return scored.sort((a,b)=>b.__nameScore-a.__nameScore).slice(0,60);
 }
-async function searchTcg(queries,language){
- const preferred=language==='auto'?['en','es','ja','ko']:[...new Set([language,'en','es','ja','ko'])];
+async function searchTcg(queries,language,detectedLanguage){
+ const preferred=language==='auto'?[...new Set([detectedLanguage||'en','en','es','ja','ko'])]:[...new Set([language,'en','es','ja','ko'])];
  const langs=preferred.filter(l=>['en','es','ja','ko','fr','de','it','pt','zh-cn','zh-tw','th','id'].includes(l));
  const out=[];
  for(const q of queries.slice(0,3)){
@@ -139,7 +142,7 @@ function mergeKey(c){
 }
 export async function searchCards(name,language='es',number='',ocr=null){
  const queries=queryList(name,ocr);if(!queries.length)return [];
- const [corpus,tcg]=await Promise.all([searchCorpus(queries,language),searchTcg(queries,language)]);
+ const [corpus,tcg]=await Promise.all([searchCorpus(queries,language,ocr?.detectedLanguage),searchTcg(queries,language,ocr?.detectedLanguage)]);
  const merged=new Map();
  for(const card of [...corpus,...tcg]){
   const key=mergeKey(card),old=merged.get(key);
