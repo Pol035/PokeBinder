@@ -178,7 +178,7 @@ function cardTypeScore(card,ocr){
  const pokemon=/\b(pokemon|pokémon)\b/i.test(text)||/\b(hp|ps)\s*\d{2,3}\b/i.test(text);
  if(category==='trainer')return trainer?3:0;
  if(category==='energy')return energy?3:0;
- if(category==='pokemon')return pokemon?3:0;
+ if(category==='pokemon'||category==='pokémon')return pokemon?3:0;
  return 0;
 }
 function attackEvidenceScore(card,ocr){
