@@ -256,9 +256,10 @@ async function lookup(name=value('name'),lang=$('language').value,number=value('
  status('Buscando primero en los catálogos principales…');
  const photoHint=photoCategoryHint(ocr);
  const onPartial=list=>{
-  matches=filterPhotoCandidates(list,photoHint,true).slice(0,12);
-  renderMatches();
-  if(matches.length)status('Ya hay '+matches.length+' coincidencias del tipo correcto. Mostrando imágenes mientras termina la búsqueda…');
+  const verified=filterPhotoCandidates(list,photoHint,true).length;
+  // No se permiten clics en resultados provisionales: primero se cargan
+  // detalles y se confirma que el tipo de carta coincide con la foto.
+  if(verified)status('He encontrado posibles cartas Pokémon. Estoy verificando sus datos e imágenes antes de mostrártelas…');
  };
  let candidates=await searchCards(name,lang==='auto'?'auto':lang,number,ocr,onPartial);
  candidates=filterPhotoCandidates(candidates,photoHint,false);
