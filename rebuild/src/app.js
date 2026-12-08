@@ -125,10 +125,12 @@ $('recognize').addEventListener('click',async()=>{
 });
 function imageUrl(card){
  if(!card?.image)return '';
- const raw=String(card.image).replace(/\/$/,'');
- if(/\.webp(?:\?.*)?$/i.test(raw))return raw;
- if(/\/high$/i.test(raw))return raw+'.webp';
- return raw+'/high.webp';
+ const raw=String(card.image).trim();
+ if(/^https?:\/\//i.test(raw))return raw;
+ const cleanRaw=raw.replace(/\/$/,'');
+ if(/\.webp(?:\?.*)?$/i.test(cleanRaw))return cleanRaw;
+ if(/\/high$/i.test(cleanRaw))return cleanRaw+'.webp';
+ return cleanRaw+'/high.webp';
 }
 function imageHash(source,isUrl=false){
  return new Promise(resolve=>{
