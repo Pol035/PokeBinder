@@ -110,27 +110,27 @@ async function autoLanguage(img,onProgress){
  return {language:script||'auto',headerText:text||latinText};
 }
 function bestTitleLine(text){
- const rawLines=String(text||'').split(/\\n/).map(x=>x.replace(/[|]/g,'I').replace(/\\b(?:HP|PS)\\s*\\d{1,3}\\b/ig,' ').replace(/\\b\\d{1,3}\\s*(?:HP|PS)\\b/ig,' ').replace(/\\s+\\d{2,3}$/,' ').replace(/^(?:basic|básico|basico|stage\\s*[12]|fase\\s*[12])\\s+/i,'').replace(/\\s+/g,' ').trim()).filter(Boolean);
- const noise=/^(pokemon|pok[eé]mon|basic|stage\\s*[123]|fase\\s*[123]|stufe\\s*[123]|hp|ps|weakness|resistance|retreat|debilidad|resistencia|retirada|illustrator|illus\\.?|no\\.?|n[ºo]\\.?|\\d+)$/i;
+ const rawLines=String(text||'').split(/\n/).map(x=>x.replace(/[|]/g,'I').replace(/\b(?:HP|PS)\s*\d{1,3}\b/ig,' ').replace(/\b\d{1,3}\s*(?:HP|PS)\b/ig,' ').replace(/\s+\d{2,3}$/,' ').replace(/^(?:basic|básico|basico|stage\s*[12]|fase\s*[12])\s+/i,'').replace(/\s+/g,' ').trim()).filter(Boolean);
+ const noise=/^(pokemon|pok[eé]mon|basic|stage\s*[123]|fase\s*[123]|stufe\s*[123]|hp|ps|weakness|resistance|retreat|debilidad|resistencia|retirada|illustrator|illus\.?|no\.?|n[ºo]\.?|\d+)$/i;
  return rawLines.map((line,index)=>{
-  const letters=(line.match(/[\\p{L}]/gu)||[]).length,digits=(line.match(/\\d/g)||[]).length,words=line.split(/\\s+/);
+  const letters=(line.match(/[\p{L}]/gu)||[]).length,digits=(line.match(/\d/g)||[]).length,words=line.split(/\s+/);
   const alphaRatio=letters/Math.max(1,line.length);
   let score=letters*4-Math.min(digits,5)*10+Math.min(words.length,3)*2-index*1.5;
   if(noise.test(line))score-=100;
   if(words.length>5)score-=35;
   if(alphaRatio<.42)score-=35;
-  if(/\\b(attack|ability|damage|weakness|resistance|retreat|debilidad|resistencia|ataque|habilidad|stage|basic)\\b/i.test(line))score-=30;
-  if(/^[^\\p{L}]*$/u.test(line))score-=100;
+  if(/\b(attack|ability|damage|weakness|resistance|retreat|debilidad|resistencia|ataque|habilidad|stage|basic)\b/i.test(line))score-=30;
+  if(/^[^\p{L}]*$/u.test(line))score-=100;
   return {line,score,letters,alphaRatio};
  }).filter(x=>x.letters>=3&&x.alphaRatio>=.38&&x.score>5).sort((a,b)=>b.score-a.score)[0]?.line||'';
 }
-function cleanOCR(text){return tidy(text).split('\\n').filter(line=>{
- const letters=(line.match(/[\\p{L}]/gu)||[]).length;
+function cleanOCR(text){return tidy(text).split('\n').filter(line=>{
+ const letters=(line.match(/[\p{L}]/gu)||[]).length;
  return letters>=2;
- }).join('\\n');}
+ }).join('\n');}
 function bestOCRText(results){
  return (results||[]).map(r=>r.text||'').sort((a,b)=>{
-  const quality=t=>{const letters=(t.match(/[\\p{L}]/gu)||[]).length,words=(t.match(/[\\p{L}]{3,}/gu)||[]).length;return words*5+letters*.15};
+  const quality=t=>{const letters=(t.match(/[\p{L}]/gu)||[]).length,words=(t.match(/[\p{L}]{3,}/gu)||[]).length;return words*5+letters*.15};
   return quality(b)-quality(a);
  })[0]||'';
 }
@@ -145,18 +145,6 @@ async function recognizeCrop(worker,canvas,psm,onProgress){
  return results;
 }
 
- const lines=String(text||'').split(/\n/).map(x=>x.replace(/[|]/g,'I').replace(/\b(?:HP|PS)\s*\d{1,3}\b/ig,' ').replace(/\b\d{1,3}\s*(?:HP|PS)\b/ig,' ').replace(/\s+\d{2,3}$/,' ').replace(/^(?:basic|básico|basico|stage\s*[12]|fase\s*[12])\s+/i,'').replace(/\s+/g,' ').trim()).filter(Boolean);
- const noise=/^(pokemon|pok[eé]mon|basic|stage\s*[123]|fase\s*[123]|stufe\s*[123]|hp|ps|weakness|resistance|retreat|debilidad|resistencia|retirada|illustrator|illus\.?|no\.?|n[ºo]\.?|\d+)$/i;
- return lines.map((line,index)=>{
-  const letters=(line.match(/[\p{L}]/gu)||[]).length,digits=(line.match(/\d/g)||[]).length,words=line.split(/\s+/);
-  let score=letters*3-Math.min(digits,5)*8+Math.min(words.length,3)*2-index*1.5;
-  if(noise.test(line))score-=100;
-  if(words.length>5)score-=25;
-  if(/\b(attack|ability|damage|weakness|resistance|retreat|debilidad|resistencia|ataque|habilidad|stage|basic)\b/i.test(line))score-=24;
-  if(/^[^\p{L}]*$/u.test(line))score-=100;
-  return {line,score,index};
- }).sort((a,b)=>b.score-a.score||a.index-b.index)[0]?.line||'';
-}
 export async function readCard(file,language,onProgress=()=>{}){
  const img=await loadImage(file);
  let selected=language==='auto'?'auto':language,probe=null;
@@ -177,7 +165,7 @@ export async function readCard(file,language,onProgress=()=>{}){
  const numberResults=await recognizeCrop(worker,numberCanvas,6,onProgress);
  const bottom=bestOCRText(numberResults);
  const detectedLanguage=selected==='auto'?'es':selected;
- const full=[nameCandidate,titleTight,bodyText,bottom].filter(Boolean).join('\\n');
+ const full=[nameCandidate,titleTight,bodyText,bottom].filter(Boolean).join('\n');
  return {
   nameCandidate,titleTight,titleAlternatives,bodyText,bottom,text:bodyText,full,
   detectedLanguage,languageWasGuessed:language==='auto'&&selected==='auto',
