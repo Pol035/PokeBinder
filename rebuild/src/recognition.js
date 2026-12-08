@@ -80,7 +80,12 @@ export async function readCard(file,language,onProgress=()=>{}){
   const result=await worker.recognize(source);
   output[key]=tidy(result.data.text);
  }
- const all=output.titleTight+' '+output.bottom+' '+output.text;
+ // Segundo OCR sobre la franja del nombre, aislando "Básico", PS y el fondo de la ilustración.
+ // Esto evita que el texto de otras zonas contamine el nombre de la carta.
+ const nameSource=await crop(file,[.18,.025,.60,.12],3);
+ const nameResult=await worker.recognize(nameSource);
+ output.nameCandidate=tidy(nameResult.data.text);
+ const all=output.nameCandidate+' '+output.titleTight+' '+output.bottom+' '+output.text;
  const detectedLanguage=selected==='auto'?'es':selected;
  return {...output,full:all,detectedLanguage,languageWasGuessed:language==='auto'&&selected==='auto',scriptDetected:language==='auto'&&selected!=='auto'};
 }
