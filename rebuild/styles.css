@@ -11,3 +11,5 @@
 .camera-status{text-align:center;font-size:13px;font-weight:700;padding:8px}
 .camera-panel .actions{justify-content:center;margin:4px 0}
 .camera-panel button:disabled{opacity:.5}
+
+.match-image-fallback{height:170px;width:100%;display:flex;align-items:center;justify-content:center;padding:12px;border:1px dashed #c9afd2;border-radius:10px;background:#fbf4fc;color:#75677e;font-size:12px;line-height:1.4;text-align:center}
