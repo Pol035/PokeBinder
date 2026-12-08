@@ -38,11 +38,16 @@ async function fetchCardList(lang,field,value){
   listCache.set(key,{time:Date.now(),data:cards});return cards;
  }catch(e){console.warn('Catalog search failed',lang,field,e);return []}
 }
-export async function searchCards(name,language='es',number=''){
+export async function searchCards(name,language='es',number='',ocr=null){
  const query=String(name||'').trim(),nums=numberCandidates(number);
  if(query.length<2&&!nums.length)return [];
  const langs=language==='auto'?AUTO_LANGS:[language];
- const nameResults=query.length>=2?await Promise.all(langs.map(lang=>fetchCardList(lang,'name',query))):[];
+ // El OCR puede ofrecer varias lecturas del encabezado; consultar cada una evita depender
+ // de una única palabra mal reconocida.
+ const nameQueries=[query,ocr?.nameCandidate,ocr?.titleTight,ocr?.title]
+  .map(x=>String(x||'').trim()).filter(x=>x.length>=3);
+ const uniqueQueries=[...new Set(nameQueries)];
+ const nameResults=uniqueQueries.length?await Promise.all(langs.flatMap(lang=>uniqueQueries.map(q=>fetchCardList(lang,'name',q)))):[];
  let candidates=nameResults.flat();
  // El número de colección no depende del idioma: se consulta en todos los catálogos
  // aunque el nombre haya producido resultados, para no perder la carta correcta.
@@ -57,7 +62,7 @@ export async function searchCards(name,language='es',number=''){
   if(!previous||scoreCard(card,query,number)>scoreCard(previous,query,number))unique.set(key,card);
  }
  return [...unique.values()]
-  .map(card=>({...card,__score:scoreCard(card,query,number)}))
+  .map(card=>({...card,__score:Math.max(0,...uniqueQueries.map(q=>scoreCard(card,q,number)),scoreCard(card,query,number))}))
   .sort((a,b)=>b.__score-a.__score||String(a.name).localeCompare(String(b.name)))
   .slice(0,60);
 }
