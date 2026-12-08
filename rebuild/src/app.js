@@ -38,46 +38,53 @@ function usePhoto(file){photo=file||null;$('recognize').disabled=!photo;if(photo
 $('photo').addEventListener('change',e=>usePhoto(e.target.files?.[0]));
 async function startCamera(){
  try{
-  cameraStream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'},width:{ideal:1280},height:{ideal:720}},audio:false});
-  $('cameraVideo').srcObject=cameraStream;$('cameraPanel').hidden=false;
-  await $('cameraVideo').play();status('Cámara abierta. Coloca la carta dentro del marco.');
+  cameraReady=false;
+  cameraStream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'},width:{ideal:1920},height:{ideal:2560},frameRate:{ideal:30,max:30}},audio:false});
+  const video=$('cameraVideo');video.srcObject=cameraStream;$('cameraPanel').hidden=false;
+  const track=cameraStream.getVideoTracks()[0];
+  try{
+   const caps=track.getCapabilities?.()||{},advanced=[];
+   if(caps.focusMode?.includes('continuous'))advanced.push({focusMode:'continuous'});
+   if(caps.exposureMode?.includes('continuous'))advanced.push({exposureMode:'continuous'});
+   if(caps.whiteBalanceMode?.includes('continuous'))advanced.push({whiteBalanceMode:'continuous'});
+   if(advanced.length)await track.applyConstraints({advanced});
+  }catch(e){console.info('La cámara no permite fijar todos los modos automáticos',e)}
+  await video.play();status('Cámara abierta. Coloca la carta completa dentro del marco rojo.');
   cameraCheck();
  }catch(e){status('No se pudo abrir la cámara. Comprueba el permiso de cámara y usa «Elegir foto existente».')}
 }
 function stopCamera(){
  if(cameraFrame)cancelAnimationFrame(cameraFrame);cameraFrame=0;
  if(cameraStream)cameraStream.getTracks().forEach(t=>t.stop());
- cameraStream=null;$('cameraVideo').srcObject=null;$('cameraPanel').hidden=true;
+ cameraStream=null;cameraReady=false;$('cameraVideo').srcObject=null;$('cameraPanel').hidden=true;
 }
-function luminance(data,x,y,w){const i=(y*w+x)*4;return .299*data[i]+.587*data[i+1]+.114*data[i+2]}
+function luminance(data,x,y,w){const i=(Math.round(y)*w+Math.round(x))*4;return .299*data[i]+.587*data[i+1]+.114*data[i+2]}
 function cameraCheck(){
  const video=$('cameraVideo');
  if(!cameraStream||video.readyState<2||!video.videoWidth||!video.videoHeight){cameraFrame=requestAnimationFrame(cameraCheck);return}
- // La guía se dibuja sobre una vista vertical 3:4. Recortamos el vídeo a esa misma proporción
- // para que las coordenadas del detector coincidan con el marco que ve la persona.
- const canvas=document.createElement('canvas');canvas.width=160;canvas.height=213;
+ const W=240,H=320,canvas=document.createElement('canvas');canvas.width=W;canvas.height=H;
  const ctx=canvas.getContext('2d',{willReadFrequently:true});
- const targetAspect=160/213,vw=video.videoWidth,vh=video.videoHeight;
+ const targetAspect=W/H,vw=video.videoWidth,vh=video.videoHeight;
  let sx=0,sy=0,sw=vw,sh=vh;
- if(vw/vh>targetAspect){sw=vh*targetAspect;sx=(vw-sw)/2}
- else{sh=vw/targetAspect;sy=(vh-sh)/2}
- ctx.drawImage(video,sx,sy,sw,sh,0,0,160,213);
- const data=ctx.getImageData(0,0,160,213).data;
- // Coordenadas exactas del marco visible (también se usarán al recortar la foto).
- const x0=26,x1=134,y0=22,y1=174,checks=[[],[],[],[]];
- for(let i=0;i<28;i++){
-  const t=.10+.80*(i/27),x=Math.round(x0+(x1-x0)*t),y=Math.round(y0+(y1-y0)*t);
-  checks[0].push(Math.abs(luminance(data,x,y0-4,160)-luminance(data,x,y0+4,160)));
-  checks[1].push(Math.abs(luminance(data,x,y1-4,160)-luminance(data,x,y1+4,160)));
-  checks[2].push(Math.abs(luminance(data,x0-4,y,160)-luminance(data,x0+4,y,160)));
-  checks[3].push(Math.abs(luminance(data,x1-4,y,160)-luminance(data,x1+4,y,160)));
+ if(vw/vh>targetAspect){sw=vh*targetAspect;sx=(vw-sw)/2}else{sh=vw/targetAspect;sy=(vh-sh)/2}
+ ctx.drawImage(video,sx,sy,sw,sh,0,0,W,H);
+ const data=ctx.getImageData(0,0,W,H).data;
+ // Coincide con la guía CSS: 67,5% del ancho, proporción 63:88 y centro vertical al 46%.
+ const x0=39,x1=201,y0=34,y1=260,edges=[[],[],[],[]];
+ for(let i=0;i<48;i++){
+  const t=.12+.76*(i/47),x=Math.round(x0+(x1-x0)*t),y=Math.round(y0+(y1-y0)*t);
+  edges[0].push(Math.abs(luminance(data,x,y0+4,W)-luminance(data,x,y0-4,W)));
+  edges[1].push(Math.abs(luminance(data,x,y1-4,W)-luminance(data,x,y1+4,W)));
+  edges[2].push(Math.abs(luminance(data,x0+4,y,W)-luminance(data,x0-4,y,W)));
+  edges[3].push(Math.abs(luminance(data,x1-4,y,W)-luminance(data,x1+4,y,W)));
  }
- // Verde solo si se distinguen los cuatro bordes; no basta con detectar dos líneas cualquiera.
- const edges=checks.map(arr=>arr.filter(v=>v>=18).length/arr.length);
- cameraReady=edges.every(v=>v>=.48)&&edges.reduce((a,b)=>a+b,0)/4>=.58;
+ const quality=edges.map(a=>({ratio:a.filter(v=>v>=16).length/a.length,mean:a.reduce((s,v)=>s+v,0)/a.length}));
+ cameraReady=quality.every(q=>q.ratio>=.62&&q.mean>=18);
  $('cameraGuide').classList.toggle('ready',cameraReady);
  $('capture').disabled=!cameraReady;
- $('cameraStatus').textContent=cameraReady?'Los cuatro bordes están alineados. La foto usará exactamente este marco.':'Centra la carta y alinea sus cuatro bordes con el marco rojo.';
+ $('cameraStatus').textContent=cameraReady
+  ?'Los cuatro bordes están detectados. La foto se tomará exactamente dentro del marco.'
+  :'Alinea los cuatro bordes con el marco. Usa un fondo que contraste y evita reflejos fuertes.';
  cameraFrame=requestAnimationFrame(cameraCheck);
 }
 $('startCamera').addEventListener('click',startCamera);
@@ -85,21 +92,43 @@ $('closeCamera').addEventListener('click',stopCamera);
 $('capture').addEventListener('click',()=>{
  if(!cameraReady||!cameraStream)return;
  const video=$('cameraVideo'),canvas=document.createElement('canvas'),ctx=canvas.getContext('2d');
- const targetAspect=160/213,vw=video.videoWidth,vh=video.videoHeight;
+ const W=240,H=320,targetAspect=W/H,vw=video.videoWidth,vh=video.videoHeight;
  let sx=0,sy=0,sw=vw,sh=vh;
- if(vw/vh>targetAspect){sw=vh*targetAspect;sx=(vw-sw)/2}
- else{sh=vw/targetAspect;sy=(vh-sh)/2}
- // Recorte idéntico al marco que se ve en pantalla: ni desplazamiento ni margen añadido.
- const rx=26/160,ry=22/213,rw=(134-26)/160,rh=(174-22)/213;
+ if(vw/vh>targetAspect){sw=vh*targetAspect;sx=(vw-sw)/2}else{sh=vw/targetAspect;sy=(vh-sh)/2}
+ const rx=39/W,ry=34/H,rw=(201-39)/W,rh=(260-34)/H;
  const cropX=sx+sw*rx,cropY=sy+sh*ry,cropW=sw*rw,cropH=sh*rh;
- canvas.width=900;canvas.height=Math.round(900*cropH/cropW);
+ // Se conserva la resolución real del sensor; no se amplía una imagen pequeña artificialmente.
+ const scale=Math.min(1,1800/cropW);
+ canvas.width=Math.max(1,Math.round(cropW*scale));canvas.height=Math.max(1,Math.round(cropH*scale));
+ ctx.imageSmoothingEnabled=true;ctx.imageSmoothingQuality='high';
  ctx.drawImage(video,cropX,cropY,cropW,cropH,0,0,canvas.width,canvas.height);
- canvas.toBlob(blob=>{if(blob){usePhoto(new File([blob],'pokebinder-capture.jpg',{type:'image/jpeg'}));stopCamera()}},'image/jpeg',.94);
+ canvas.toBlob(blob=>{if(blob){usePhoto(new File([blob],'pokebinder-capture.jpg',{type:'image/jpeg'}));stopCamera()}},'image/jpeg',.96);
 });
-$('recognize').addEventListener('click',async()=>{if(!photo)return;$('recognize').disabled=true;try{status('Preparando el lector…');const lang=$('language').value;const ocr=await readCard(photo,lang,p=>status('Leyendo la carta… '+p+'%'));const name=extractName(ocr.nameCandidate)||extractName(ocr.titleTight)||extractName(ocr.title)||extractName(ocr.full);const number=extractNumber(ocr.bottom+' '+ocr.full);$('name').value=name;$('number').value=number;$('abilities').value='';$('attacks').value='';$('effect').value='';$('languageCode').value=ocr.languageWasGuessed?'':(ocr.detectedLanguage||'');if(name)previewPosition();status('Nombre leído: '+(name||'no identificado')+'. Buscando coincidencias…');await lookup(name,ocr.languageWasGuessed?'auto':ocr.detectedLanguage,number,ocr);if(ocr.languageWasGuessed)status('No se detectó un alfabeto asiático: se usó español/inglés. Comprueba el texto.');else status('Idioma detectado automáticamente: '+({ja:'japonés',ko:'coreano',th:'tailandés','zh-cn':'chino'}[ocr.detectedLanguage]||ocr.detectedLanguage)+'. Comprueba los resultados y elige la imagen correcta.')}catch(e){status('No se pudo analizar: '+e.message)}finally{$('recognize').disabled=false}});
+$('recognize').addEventListener('click',async()=>{
+ if(!photo)return;$('recognize').disabled=true;
+ try{
+  status('Mejorando la imagen y leyendo el nombre…');
+  const lang=$('language').value,ocr=await readCard(photo,lang,p=>status('Leyendo texto de la carta… '+p+'%'));
+  // Solo se extrae el nombre de la franja superior; nunca se elige una frase de los ataques como nombre.
+  const name=extractName(ocr.nameCandidate||ocr.titleTight);
+  const number=extractNumber(ocr.bottom);
+  $('name').value=name;$('number').value=number;
+  $('abilities').value='';$('attacks').value='';$('effect').value='';
+  $('languageCode').value=ocr.languageWasGuessed?'':(ocr.detectedLanguage||'');
+  if(name)previewPosition();
+  status('Nombre leído: '+(name||'no confirmado')+(ocr.confidence?' · confianza OCR '+Math.round(ocr.confidence)+'%':'')+'. Buscando en el catálogo…');
+  await lookup(name,ocr.languageWasGuessed?'auto':ocr.detectedLanguage,number,ocr);
+  if(ocr.languageWasGuessed)status('No se pudo confirmar el idioma automáticamente. Se buscaron coincidencias en varios idiomas; comprueba las imágenes.');
+  else status('Lectura terminada. Comprueba nombre, número e imágenes antes de elegir una coincidencia.');
+ }catch(e){status('No se pudo analizar: '+e.message)}
+ finally{$('recognize').disabled=false}
+});
 function imageUrl(card){
  if(!card?.image)return '';
- return card.image.endsWith('/high')?card.image+'.webp':card.image+'/high.webp';
+ const raw=String(card.image).replace(/\/$/,'');
+ if(/\.webp(?:\?.*)?$/i.test(raw))return raw;
+ if(/\/high$/i.test(raw))return raw+'.webp';
+ return raw+'/high.webp';
 }
 function imageHash(source,isUrl=false){
  return new Promise(resolve=>{
@@ -107,16 +136,23 @@ function imageHash(source,isUrl=false){
   if(isUrl)img.crossOrigin='anonymous';
   img.onload=()=>{
    try{
-    const w=9,h=8,canvas=document.createElement('canvas');canvas.width=w;canvas.height=h;
+    const w=16,h=15,canvas=document.createElement('canvas');canvas.width=w;canvas.height=h;
     const ctx=canvas.getContext('2d',{willReadFrequently:true});
-    const target=63/88,ratio=img.width/img.height;
-    let sx=0,sy=0,sw=img.width,sh=img.height;
-    if(ratio>target){sw=img.height*target;sx=(img.width-sw)/2}else{sh=img.width/target;sy=(img.height-sh)/2}
+    // Compara principalmente la ilustración central, no el marco ni los textos.
+    const sx=img.width*.10,sy=img.height*.22,sw=img.width*.80,sh=img.height*.42;
     ctx.drawImage(img,sx,sy,sw,sh,0,0,w,h);
-    const px=ctx.getImageData(0,0,w,h).data,gray=[];
-    for(let i=0;i<w*h;i++)gray.push(.299*px[i*4]+.587*px[i*4+1]+.114*px[i*4+2]);
-    const bits=[];for(let y=0;y<h;y++)for(let x=0;x<8;x++)bits.push(gray[y*w+x]>gray[y*w+x+1]?1:0);
-    resolve(bits);
+    const px=ctx.getImageData(0,0,w,h).data,gray=[],hist=new Array(12).fill(0);
+    for(let i=0;i<w*h;i++){
+     const r=px[i*4],g=px[i*4+1],b=px[i*4+2];
+     gray.push(.299*r+.587*g+.114*b);
+     hist[Math.min(3,Math.floor(r/64))]++;
+     hist[4+Math.min(3,Math.floor(g/64))]++;
+     hist[8+Math.min(3,Math.floor(b/64))]++;
+    }
+    const bits=[];
+    for(let y=0;y<h;y++)for(let x=0;x<w-1;x++)bits.push(gray[y*w+x]>gray[y*w+x+1]?1:0);
+    const total=w*h;for(let i=0;i<hist.length;i++)hist[i]/=total;
+    resolve({bits,hist});
    }catch(e){resolve(null)}
    finally{if(objectUrl)URL.revokeObjectURL(objectUrl)}
   };
@@ -125,8 +161,11 @@ function imageHash(source,isUrl=false){
  });
 }
 function hashSimilarity(a,b){
- if(!a||!b)return 0;let same=0;for(let i=0;i<a.length;i++)if(a[i]===b[i])same++;
- return same/a.length;
+ if(!a||!b)return 0;
+ let same=0;for(let i=0;i<a.bits.length;i++)if(a.bits[i]===b.bits[i])same++;
+ const hash=same/a.bits.length;
+ let intersection=0;for(let i=0;i<a.hist.length;i++)intersection+=Math.min(a.hist[i],b.hist[i]);
+ return .72*hash+.28*intersection;
 }
 function cardEvidenceScore(card,ocr){
  const text=String(ocr?.full||[ocr?.titleTight,ocr?.bottom,ocr?.text].join(' ')).toLocaleLowerCase();
