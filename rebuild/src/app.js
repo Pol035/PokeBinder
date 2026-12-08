@@ -17,9 +17,12 @@ function orderedCards(list){
  const familyOrder=new Map();
  list.forEach(c=>{const f=familyKey(c,list);if(!familyOrder.has(f))familyOrder.set(f,familyOrder.size)});
  return list.slice().sort((a,b)=>{
-  const va=variantRank(a.variant),vb=variantRank(b.variant);if(va!==vb)return va-vb;
-  const fa=familyKey(a,list),fb=familyKey(b,list);if(familyOrder.get(fa)!==familyOrder.get(fb))return familyOrder.get(fa)-familyOrder.get(fb);
+  // Primero se agrupa la línea evolutiva; la variante nunca puede mandar
+  // una carta nueva al principio del álbum solo por ser Normal en vez de VMAX.
+  const fa=familyKey(a,list),fb=familyKey(b,list);
+  if(familyOrder.get(fa)!==familyOrder.get(fb))return familyOrder.get(fa)-familyOrder.get(fb);
   const sa=stageNumber(a.stageOrder??a.stage),sb=stageNumber(b.stageOrder??b.stage);if(sa!==sb)return sa-sb;
+  const va=variantRank(a.variant),vb=variantRank(b.variant);if(va!==vb)return va-vb;
   return String(a.name||'').localeCompare(String(b.name||''),'es');
  });
 }
@@ -197,17 +200,37 @@ function hashSimilarity(a,b){
  let intersection=0;for(let i=0;i<a.hist.length;i++)intersection+=Math.min(a.hist[i],b.hist[i]);
  return .72*hash+.28*(intersection/3);
 }
+function normalizedCategory(card){
+ const raw=[card?.category,card?.cardType,card?.kind,card?.supertype].filter(Boolean).join(' ').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
+ if(/pokemon/.test(raw))return 'pokemon';
+ if(/trainer|supporter|partidario|item|stadium|tool|entrenador|objeto|estadio|herramienta/.test(raw))return 'trainer';
+ if(/energy|energia/.test(raw))return 'energy';
+ return '';
+}
+function photoCategoryHint(ocr){
+ const text=[ocr?.full,ocr?.nameCandidate,ocr?.titleTight,ocr?.bodyText,ocr?.bottom].filter(Boolean).join(' ').toLowerCase();
+ if(/\b(hp|ps)\s*\d{2,3}\b/.test(text)||/\b(basic|stage\s*[12]|b[aá]sico|fase\s*[12])\b/.test(text))return 'pokemon';
+ if(/\b(trainer|entrenador|supporter|partidario|item|objeto|stadium|estadio|tool|herramienta)\b/.test(text))return 'trainer';
+ if(/\b(basic energy|special energy|energ[ií]a b[aá]sica|energ[ií]a especial)\b/.test(text))return 'energy';
+ return '';
+}
+function isPokemonCard(card){
+ if(normalizedCategory(card)==='pokemon')return true;
+ if(normalizedCategory(card))return false;
+ return !!(card?.hp||card?.types?.length||card?.stage||card?.evolveFrom||card?.attacks?.length);
+}
+function filterPhotoCandidates(cards,hint,confirmedOnly=false){
+ if(hint!=='pokemon')return cards;
+ return cards.filter(card=>{
+  const category=normalizedCategory(card);
+  if(category==='trainer'||category==='energy')return false;
+  return confirmedOnly?isPokemonCard(card):true;
+ });
+}
 function cardTypeScore(card,ocr){
- const text=[ocr?.nameCandidate,ocr?.titleTight,ocr?.bodyText,ocr?.bottom].filter(Boolean).join(' ').toLocaleLowerCase();
- const category=String(card.category||'').toLowerCase();
- if(!text)return 0;
- const trainer=/\b(trainer|entrenador|supporter|partidario|item|objeto|stadium|estadio|tool|herramienta)\b/i.test(text);
- const energy=/\b(energy|energía|energia)\b/i.test(text);
- const pokemon=/\b(pokemon|pokémon)\b/i.test(text)||/\b(hp|ps)\s*\d{2,3}\b/i.test(text);
- if(category==='trainer')return trainer?3:0;
- if(category==='energy')return energy?3:0;
- if(category==='pokemon'||category==='pokémon')return pokemon?3:0;
- return 0;
+ const hint=photoCategoryHint(ocr),category=normalizedCategory(card);
+ if(!hint||!category)return 0;
+ return hint===category?3:0;
 }
 function attackEvidenceScore(card,ocr){
  const text=String(ocr?.bodyText||'').toLocaleLowerCase();
@@ -231,12 +254,14 @@ async function lookup(name=value('name'),lang=$('language').value,number=value('
  if((!name||name.length<2)&&!number&&!hasAlternativeTitle){status('No he podido leer un nombre ni un número claros. Prueba otra foto o escribe el nombre para buscarlo.');return}
  matches=[];renderMatches();
  status('Buscando primero en los catálogos principales…');
+ const photoHint=photoCategoryHint(ocr);
  const onPartial=list=>{
-  matches=list.slice(0,12);
+  matches=filterPhotoCandidates(list,photoHint,true).slice(0,12);
   renderMatches();
-  if(matches.length)status('Ya hay '+matches.length+' coincidencias preliminares. Mostrando imágenes mientras termina la búsqueda…');
+  if(matches.length)status('Ya hay '+matches.length+' coincidencias del tipo correcto. Mostrando imágenes mientras termina la búsqueda…');
  };
  let candidates=await searchCards(name,lang==='auto'?'auto':lang,number,ocr,onPartial);
+ candidates=filterPhotoCandidates(candidates,photoHint,false);
  if(!candidates.length){
   matches=[];renderMatches();
   status('No se encontraron coincidencias. Comprueba el nombre o el número y vuelve a intentarlo.');
@@ -244,10 +269,16 @@ async function lookup(name=value('name'),lang=$('language').value,number=value('
  }
  matches=candidates.slice(0,12);renderMatches();
  status('Encontradas '+matches.length+' coincidencias. Comprobando detalles y orden…');
- const detailed=await Promise.all(matches.map(async c=>{
+ const detailedRaw=await Promise.all(candidates.slice(0,40).map(async c=>{
   try{const d=await withTimeout(getCardDetails(c),7000);return {...c,...(d||{}),__baseScore:c.__nameScore||0}}
   catch(e){console.warn('No se pudieron ampliar los detalles de',c.name,e);return c}
  }));
+ const detailed=filterPhotoCandidates(detailedRaw,photoHint,true);
+ if(!detailed.length){
+  matches=[];renderMatches();
+  status(photoHint==='pokemon'?'No he encontrado cartas Pokémon que encajen. He descartado los resultados de Entrenador y Energía para no enseñarte cartas equivocadas.':'No he podido confirmar el tipo de carta. Prueba otra foto con el nombre y la parte superior bien visibles.');
+  return;
+ }
  let photoHash=null;
  if(photo)photoHash=await imageHash(photo,false);
  const ranked=await Promise.all(detailed.map(async c=>{
