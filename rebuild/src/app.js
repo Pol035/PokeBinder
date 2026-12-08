@@ -176,7 +176,7 @@ function cardEvidenceScore(card,ocr){
  if(category==='energy'&&/energy|energía|energia|basic energy|energía básica/.test(text))score+=24;
  const typeMap={
   Fire:/\b(fire|fuego|炎|불꽃)\b/i,Water:/\b(water|agua|水|물)\b/i,
-  Grass:/\b(grass|planta|hierba|草|풀)\b/i,Lightning:/\b(lightning|eléctrico|electric|雷|번개)\b/i,
+  Grass:/\b(grass|planta|hierba|草|풀)\b/i,Lightning:/\b(lightning|eléctrico|electric|rayo|雷|번개)\b/i,
   Psychic:/\b(psychic|psíquico|psiquico|超|에스퍼)\b/i,Fighting:/\b(fighting|lucha|闘|격투)\b/i,
   Darkness:/\b(darkness|oscuridad|dark|悪|악)\b/i,Metal:/\b(metal|acero|鋼|강철)\b/i,
   Dragon:/\b(dragon|dragón|龍|드래곤)\b/i,Fairy:/\b(fairy|hada|妖|페어리)\b/i
