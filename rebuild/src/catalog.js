@@ -98,13 +98,16 @@ async function searchCorpus(queries,language){
  const priority=catalogOrder(language),first=await Promise.all(priority.map(corpusList));
  let rows=first.flat();
  const scoreRows=items=>items.map(card=>({...card,__nameScore:Math.max(0,...queries.map(q=>scoreName(card,q)))}))
-  .filter(c=>c.__nameScore>=140);
+  .filter(card=>card.__nameScore>=140);
  let scored=scoreRows(rows);
- // Si el primer grupo no encuentra una coincidencia convincente, amplía a los otros idiomas.
- if(scored.length<4){
-  const remaining=CATALOGS.filter(c=>!priority.includes(c));
-  const more=[];for(let i=0;i<remaining.length;i+=4){more.push(...(await Promise.all(remaining.slice(i,i+4).map(corpusList))).flat())}
-  scored=scoreRows([...rows,...more]);
+ // El modo automático consulta los 16 catálogos; en idioma manual amplía si no encuentra.
+ if(language==='auto'||scored.length<4){
+  const remaining=CATALOGS.filter(catalog=>!priority.includes(catalog));
+  for(let i=0;i<remaining.length;i+=4){
+   const more=await Promise.all(remaining.slice(i,i+4).map(corpusList));
+   rows.push(...more.flat());
+  }
+  scored=scoreRows(rows);
  }
  return scored.sort((a,b)=>b.__nameScore-a.__nameScore).slice(0,60);
 }
