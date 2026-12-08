@@ -130,11 +130,11 @@ function cleanOCR(text){return tidy(text).split('\n').filter(line=>{
  return letters>=2;
  }).join('\n');}
 function largestTextLine(results){
- const ignored=/^(?:basic|b[aá]sico|stage\\s*[123]|fase\\s*[123]|hp|ps|pokemon|pok[eé]mon|weakness|resistance|retreat|debilidad|resistencia|retirada|attack|ataque|ability|habilidad|\\d+)$/i;
+ const ignored=/^(?:basic|b[aá]sico|stage\s*[123]|fase\s*[123]|hp|ps|pokemon|pok[eé]mon|weakness|resistance|retreat|debilidad|resistencia|retirada|attack|ataque|ability|habilidad|\d+)$/i;
  const candidates=(results||[]).flatMap(r=>(r.lines||[]).map(line=>{
-  const text=String(line.text||'').replace(/\\s+/g,' ').trim();
-  const letters=(text.match(/[\\p{L}]/gu)||[]).length;
-  const digits=(text.match(/\\d/g)||[]).length;
+  const text=String(line.text||'').replace(/\s+/g,' ').trim();
+  const letters=(text.match(/[\p{L}]/gu)||[]).length;
+  const digits=(text.match(/\d/g)||[]).length;
   if(letters<3||ignored.test(text)||digits>letters||text.length>65)return null;
   return {text,height:Number(line.height)||0,letters};
  }).filter(Boolean));
