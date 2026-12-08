@@ -210,6 +210,8 @@ function normalizedCategory(card){
 function photoCategoryHint(ocr){
  const text=[ocr?.full,ocr?.nameCandidate,ocr?.titleTight,ocr?.bodyText,ocr?.bottom].filter(Boolean).join(' ').toLowerCase();
  if(/\b(hp|ps)\s*\d{2,3}\b/.test(text)||/\b(basic|stage\s*[12]|b[aá]sico|fase\s*[12])\b/.test(text))return 'pokemon';
+ const elemental=/\b(fire|fuego|water|agua|grass|planta|lightning|rayo|psychic|psiquico|fighting|lucha|darkness|oscuridad|metal|dragon|fairy|hada|colorless|incoloro)\b/.test(text);
+ if(elemental&&String(ocr?.secondLargestAttack||'').trim().length>=3)return 'pokemon';
  if(/\b(trainer|entrenador|supporter|partidario|item|objeto|stadium|estadio|tool|herramienta)\b/.test(text))return 'trainer';
  if(/\b(basic energy|special energy|energ[ií]a b[aá]sica|energ[ií]a especial)\b/.test(text))return 'energy';
  return '';
