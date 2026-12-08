@@ -171,9 +171,9 @@ function cardTypeScore(card,ocr){
  const text=String(ocr?.bodyText||ocr?.full||'').toLocaleLowerCase();
  const category=String(card.category||'').toLowerCase();
  if(!text)return 0;
- const trainer=/\\b(trainer|entrenador|supporter|partidario|item|objeto|stadium|estadio|tool|herramienta)\\b/i.test(text);
- const energy=/\\b(energy|energía|energia)\\b/i.test(text);
- const pokemon=/\\b(pokemon|pokémon)\\b/i.test(text)||/\\b(hp|ps)\\s*\\d{2,3}\\b/i.test(text);
+ const trainer=/\b(trainer|entrenador|supporter|partidario|item|objeto|stadium|estadio|tool|herramienta)\b/i.test(text);
+ const energy=/\b(energy|energía|energia)\b/i.test(text);
+ const pokemon=/\b(pokemon|pokémon)\b/i.test(text)||/\b(hp|ps)\s*\d{2,3}\b/i.test(text);
  if(category==='trainer')return trainer?3:0;
  if(category==='energy')return energy?3:0;
  if(category==='pokemon')return pokemon?3:0;
@@ -188,7 +188,7 @@ function attackEvidenceScore(card,ocr){
  for(const label of labels){
   if(text.includes(label))score+=10;
   else{
-   const words=label.split(/[^\\p{L}\\p{N}]+/u).filter(w=>w.length>=4);
+   const words=label.split(/[^\p{L}\p{N}]+/u).filter(w=>w.length>=4);
    const hits=words.filter(w=>text.includes(w)).length;
    if(words.length&&hits/words.length>=.6)score+=3;
   }
