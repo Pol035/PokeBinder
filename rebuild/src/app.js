@@ -202,7 +202,7 @@ function attackEvidenceScore(card,ocr){
 }
 async function lookup(name=value('name'),lang=$('language').value,number=value('number'),ocr=null){
  if((!name||name.length<2)&&!number){status('No he podido leer un nombre ni un número claros. Escríbelos manualmente y vuelve a buscar.');return}
- status('Buscando por nombre y número de colección…');
+ status('Buscando por nombre en CardCorpus (16 idiomas) y TCGdex…');
  let candidates=await searchCards(name,lang==='auto'?'auto':lang,number,ocr);
  // Carga detalles de un grupo corto para comparar tipo, elemento y nombres de ataques.
  const top=candidates.slice(0,18);
