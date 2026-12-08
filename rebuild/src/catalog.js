@@ -6,7 +6,7 @@
 const CORPUS='https://pokemon.cardcorpus.com/v1/';
 const TCG='https://api.tcgdex.net/v2/';
 const CATALOGS=['english','japanese','zh-hans','zh-hant','thai','indonesian','korean','french','german','italian','spanish','portuguese','latin-american-spanish','dutch','russian','polish'];
-const LANG_TO_CATALOG={en:'english',es:'spanish','es-mx':'latin-american-spanish',ja:'japanese',ko:'korean','zh-cn':'zh-hans','zh-tw':'zh-hant',th:'thai',id:'indonesian',fr:'french',de:'german',it:'italian',pt:'portuguese','pt-br':'portuguese'};
+const LANG_TO_CATALOG={en:'english',es:'spanish','es-mx':'latin-american-spanish',ja:'japanese',ko:'korean','zh-cn':'zh-hans','zh-tw':'zh-hant',th:'thai',id:'indonesian',fr:'french',de:'german',it:'italian',pt:'portuguese','pt-br':'portuguese',nl:'dutch',ru:'russian',pl:'polish'};
 const CATALOG_TO_LANG={english:'en',japanese:'ja','zh-hans':'zh-cn','zh-hant':'zh-tw',thai:'th',indonesian:'id',korean:'ko',french:'fr',german:'de',italian:'it',spanish:'es',portuguese:'pt','latin-american-spanish':'es-mx',dutch:'nl',russian:'ru',polish:'pl'};
 const TYPE_ES={Fire:'Fuego',Water:'Agua',Grass:'Planta',Lightning:'Rayo',Psychic:'Psíquico',Fighting:'Lucha',Darkness:'Oscuridad',Metal:'Metal',Dragon:'Dragón',Fairy:'Hada',Colorless:'Incoloro'};
 const listCache=new Map(),setCache=new Map(),textCache=new Map(),tcgCache=new Map();
