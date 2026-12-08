@@ -165,7 +165,7 @@ function hashSimilarity(a,b){
  let same=0;for(let i=0;i<a.bits.length;i++)if(a.bits[i]===b.bits[i])same++;
  const hash=same/a.bits.length;
  let intersection=0;for(let i=0;i<a.hist.length;i++)intersection+=Math.min(a.hist[i],b.hist[i]);
- return .72*hash+.28*intersection;
+ return .72*hash+.28*(intersection/3);
 }
 function cardEvidenceScore(card,ocr){
  const text=String(ocr?.full||[ocr?.titleTight,ocr?.bottom,ocr?.text].join(' ')).toLocaleLowerCase();
