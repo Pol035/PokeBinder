@@ -117,7 +117,7 @@ $('recognize').addEventListener('click',async()=>{
   $('languageCode').value=ocr.languageWasGuessed?'':(ocr.detectedLanguage||'');
   if(name)previewPosition();
   status('Nombre leído: '+(name||'no confirmado')+(ocr.confidence?' · confianza OCR '+Math.round(ocr.confidence)+'%':'')+'. Buscando en el catálogo…');
-  await lookup(name,ocr.languageWasGuessed?'auto':ocr.detectedLanguage,number,ocr);
+  await lookup(name,lang==='auto'?'auto':ocr.detectedLanguage,number,ocr);
   if(ocr.languageWasGuessed)status('No se pudo confirmar el idioma automáticamente. Se buscaron coincidencias en varios idiomas; comprueba las imágenes.');
   else status('Lectura terminada. Comprueba nombre, número e imágenes antes de elegir una coincidencia.');
  }catch(e){status('No se pudo analizar: '+e.message)}
