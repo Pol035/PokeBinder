@@ -10,6 +10,14 @@ const LANG_TO_CATALOG={en:'english',es:'spanish','es-mx':'latin-american-spanish
 const CATALOG_TO_LANG={english:'en',japanese:'ja','zh-hans':'zh-cn','zh-hant':'zh-tw',thai:'th',indonesian:'id',korean:'ko',french:'fr',german:'de',italian:'it',spanish:'es',portuguese:'pt','latin-american-spanish':'es-mx',dutch:'nl',russian:'ru',polish:'pl'};
 const TYPE_ES={Fire:'Fuego',Water:'Agua',Grass:'Planta',Lightning:'Rayo',Psychic:'Psíquico',Fighting:'Lucha',Darkness:'Oscuridad',Metal:'Metal',Dragon:'Dragón',Fairy:'Hada',Colorless:'Incoloro'};
 const listCache=new Map(),setCache=new Map(),textCache=new Map(),tcgCache=new Map();
+async function fetchJson(url,timeoutMs=9000){
+ const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),timeoutMs);
+ try{
+  const res=await fetch(url,{headers:{Accept:'application/json'},signal:controller.signal});
+  if(!res.ok)throw new Error('HTTP '+res.status);
+  return await res.json();
+ }finally{clearTimeout(timer)}
+}
 const clean=s=>String(s||'').normalize('NFKC').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLocaleLowerCase().replace(/[^\p{L}\p{N}]/gu,'');
 function editSimilarity(a,b){
  a=clean(a);b=clean(b);if(!a||!b)return 0;if(a===b)return 1;
@@ -42,7 +50,7 @@ function scoreName(card,query){
 }
 async function json(url,cache,ttl=10*60*1000){
  const old=cache.get(url);if(old&&Date.now()-old.time<ttl)return old.value;
- try{const res=await fetch(url,{headers:{Accept:'application/json'}});if(!res.ok)throw new Error('HTTP '+res.status);const value=await res.json();cache.set(url,{time:Date.now(),value});return value}
+ try{const value=await fetchJson(url);cache.set(url,{time:Date.now(),value});return value}
  catch(e){console.warn('Catálogo no disponible:',url,e);return null}
 }
 async function corpusList(catalog){
@@ -91,8 +99,7 @@ async function tcgList(lang,name){
  if(old&&Date.now()-old.time<10*60*1000)return old.value;
  try{
   const url=TCG+lang+'/cards?name='+encodeURIComponent(name);
-  const res=await fetch(url,{headers:{Accept:'application/json'}});if(!res.ok)return [];
-  const data=await res.json(),cards=Array.isArray(data)?data.map(c=>({...c,__provider:'tcgdex',__lang:lang})): [];
+  const data=await fetchJson(url),cards=Array.isArray(data)?data.map(c=>({...c,__provider:'tcgdex',__lang:lang})): [];
   tcgCache.set(key,{time:Date.now(),value:cards});return cards;
  }catch(e){console.warn('TCGdex no disponible',lang,e);return []}
 }
@@ -170,7 +177,7 @@ export async function getCardDetails(card){
  if(!card)return card;
  if(card.__provider==='cardcorpus')return getCorpusDetails(card);
  if(!card.id||!card.__lang)return card;
- try{const res=await fetch(TCG+card.__lang+'/cards/'+encodeURIComponent(card.id),{headers:{Accept:'application/json'}});if(res.ok)return {...card,...await res.json(),__provider:'tcgdex',__lang:card.__lang}}
+ try{return {...card,...await fetchJson(TCG+card.__lang+'/cards/'+encodeURIComponent(card.id)),__provider:'tcgdex',__lang:card.__lang}}
  catch(e){console.warn('TCGdex detail unavailable',e)}
  return card;
 }
