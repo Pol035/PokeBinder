@@ -48,7 +48,8 @@ async function json(url,cache,ttl=10*60*1000){
 async function corpusList(catalog){
  const key='cards/'+catalog+'.json';
  const data=await json(CORPUS+key,listCache,30*60*1000);
- return Array.isArray(data?.cards)?data.cards.map(c=>({...c,__catalog:catalog,__provider:'cardcorpus'})):[];
+ const cards=Array.isArray(data)?data:(Array.isArray(data?.cards)?data.cards:[]);
+ return cards.map(c=>({...c,__catalog:catalog,__provider:'cardcorpus'}));
 }
 async function corpusSet(setId){return json(CORPUS+'sets/'+setId+'.json',setCache,30*60*1000)}
 async function corpusText(setId){return json(CORPUS+'text/'+setId+'.json',textCache,30*60*1000)}
@@ -107,22 +108,36 @@ function catalogOrder(language,detectedLanguage){
  const preferred=LANG_TO_CATALOG[language]||'english';
  return [...new Set([preferred,'english','japanese','korean','spanish'])];
 }
-async function searchCorpus(queries,language,detectedLanguage){
+function scoreNumber(card,number){
+ const q=clean(number);if(!q)return false;
+ const values=[card.number?.printed,card.number?.short,card.localId].filter(Boolean).map(clean);
+ return values.includes(q);
+}
+function scoreRows(items,queries,number){
+ return items.map(card=>({...card,__nameScore:Math.max(0,...queries.map(q=>scoreName(card,q))),__numberMatch:scoreNumber(card,number)}))
+  .filter(card=>card.__nameScore>=140||card.__numberMatch);
+}
+function mergeRows(rows){
+ const merged=new Map();
+ for(const card of rows){const key=mergeKey(card),old=merged.get(key);
+  if(!old||(!old.image&&card.image)||card.__provider==='cardcorpus')merged.set(key,{...old,...card,__nameScore:Math.max(old?.__nameScore||0,card.__nameScore||0),__numberMatch:!!(old?.__numberMatch||card.__numberMatch)});
+ }
+ return [...merged.values()].sort((a,b)=>(b.__nameScore||0)-(a.__nameScore||0)||Number(b.__numberMatch)-Number(a.__numberMatch)).slice(0,60);
+}
+async function searchCorpus(queries,language,detectedLanguage,number,onPartial){
  const priority=catalogOrder(language,detectedLanguage),first=await Promise.all(priority.map(corpusList));
- let rows=first.flat();
- const scoreRows=items=>items.map(card=>({...card,__nameScore:Math.max(0,...queries.map(q=>scoreName(card,q)))}))
-  .filter(card=>card.__nameScore>=140);
- let scored=scoreRows(rows);
- // El modo automático consulta los 16 catálogos; en idioma manual amplía si no encuentra.
+ let rows=first.flat(),scored=scoreRows(rows,queries,number);
+ if(onPartial)onPartial(scored);
+ // En automático se recorren los 16 catálogos; los resultados iniciales se muestran mientras llegan.
  if(language==='auto'||scored.length<4){
   const remaining=CATALOGS.filter(catalog=>!priority.includes(catalog));
   for(let i=0;i<remaining.length;i+=4){
    const more=await Promise.all(remaining.slice(i,i+4).map(corpusList));
-   rows.push(...more.flat());
+   rows.push(...more.flat());scored=scoreRows(rows,queries,number);
+   if(onPartial)onPartial(scored);
   }
-  scored=scoreRows(rows);
  }
- return scored.sort((a,b)=>b.__nameScore-a.__nameScore).slice(0,60);
+ return scored.sort((a,b)=>(b.__nameScore||0)-(a.__nameScore||0)||Number(b.__numberMatch)-Number(a.__numberMatch)).slice(0,60);
 }
 async function searchTcg(queries,language,detectedLanguage){
  const preferred=language==='auto'?[...new Set([detectedLanguage||'en','en','es','ja','ko'])]:[...new Set([language,'en','es','ja','ko'])];
@@ -140,15 +155,16 @@ function mergeKey(c){
  const lang=String(c.__lang||c.language||c.__catalog||'').toLowerCase();
  return [clean(c.name||c.englishName),set,num,lang].join('|');
 }
-export async function searchCards(name,language='es',number='',ocr=null){
- const queries=queryList(name,ocr);if(!queries.length)return [];
- const [corpus,tcg]=await Promise.all([searchCorpus(queries,language,ocr?.detectedLanguage),searchTcg(queries,language,ocr?.detectedLanguage)]);
- const merged=new Map();
- for(const card of [...corpus,...tcg]){
-  const key=mergeKey(card),old=merged.get(key);
-  if(!old||(!old.image&&card.image)||card.__provider==='cardcorpus')merged.set(key,{...old,...card,__nameScore:Math.max(old?.__nameScore||0,card.__nameScore||0)});
- }
- return [...merged.values()].sort((a,b)=>(b.__nameScore||0)-(a.__nameScore||0)).slice(0,60);
+export async function searchCards(name,language='es',number='',ocr=null,onPartial=null){
+ const queries=queryList(name,ocr),normalizedNumber=String(number||'').trim();
+ if(!queries.length&&!normalizedNumber)return [];
+ const current=new Map();
+ const publish=()=>{if(onPartial)onPartial(mergeRows([...current.values()]));};
+ const add=cards=>{for(const card of cards){const key=mergeKey(card),old=current.get(key);current.set(key,{...old,...card,__nameScore:Math.max(old?.__nameScore||0,card.__nameScore||0),__numberMatch:!!(old?.__numberMatch||card.__numberMatch)});}publish();};
+ const corpusPromise=searchCorpus(queries,language,ocr?.detectedLanguage,normalizedNumber,add).then(add);
+ const tcgPromise=searchTcg(queries,language,ocr?.detectedLanguage).then(add);
+ await Promise.all([corpusPromise,tcgPromise]);
+ return mergeRows([...current.values()]);
 }
 export async function getCardDetails(card){
  if(!card)return card;
