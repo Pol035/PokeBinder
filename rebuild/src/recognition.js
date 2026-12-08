@@ -156,7 +156,7 @@ export async function readCard(file,language,onProgress=()=>{}){
  const titleWide=await recognizeCrop(worker,titleCanvas,6,onProgress);
  const titleAlternatives=[...titleResults,...titleWide].map(x=>x.text).filter(Boolean);
  const titleTight=bestOCRText(titleAlternatives.map(text=>({text})));
- const nameCandidate=titleAlternatives.map(bestTitleLine).find(Boolean)||'';
+ const nameCandidate=bestTitleLine(titleAlternatives.join('\n'));
  // El texto central/inferior se lee por separado para reconocer ataques y tipo, nunca como nombre.
  const bodyCanvas=makeCrop(img,[.045,.22,.91,.60],1800);
  const bodyResults=await recognizeCrop(worker,bodyCanvas,6,onProgress);
