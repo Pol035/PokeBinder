@@ -3,6 +3,7 @@ const LANGS={auto:'eng+spa',es:'spa',en:'eng',ja:'jpn',ko:'kor',fr:'fra',de:'deu
 const SCRIPT_PROBE='jpn+kor+chi_sim+chi_tra+tha';
 let scriptPromise=null;
 const workers=new Map();
+
 async function loadTesseract(){
  if(window.Tesseract)return window.Tesseract;
  if(!scriptPromise)scriptPromise=new Promise((resolve,reject)=>{
@@ -16,35 +17,65 @@ async function loadTesseract(){
 async function workerFor(language,onProgress){
  const T=await loadTesseract(),key=language;
  if(!workers.has(key)){
-  const promise=T.createWorker(language,1,{
+  workers.set(key,T.createWorker(language,1,{
    logger:m=>{if(m.status==='recognizing text'&&onProgress)onProgress(Math.round((m.progress||0)*100))}
-  });
-  workers.set(key,promise);
+  }));
  }
  return workers.get(key);
 }
-function crop(file,box,scale=2){
+function loadImage(file){
  return new Promise((resolve,reject)=>{
   const img=new Image(),url=URL.createObjectURL(file);
-  img.onload=()=>{
-   const x=Math.round(img.width*box[0]),y=Math.round(img.height*box[1]);
-   const w=Math.max(1,Math.round(img.width*box[2])),h=Math.max(1,Math.round(img.height*box[3]));
-   const factor=Math.min(scale,1600/Math.max(w,h));
-   const canvas=document.createElement('canvas');canvas.width=Math.max(1,Math.round(w*factor));canvas.height=Math.max(1,Math.round(h*factor));
-   const ctx=canvas.getContext('2d',{willReadFrequently:true});
-   ctx.imageSmoothingEnabled=true;ctx.imageSmoothingQuality='high';
-   ctx.drawImage(img,x,y,w,h,0,0,canvas.width,canvas.height);
-   const pixels=ctx.getImageData(0,0,canvas.width,canvas.height),d=pixels.data;
-   for(let i=0;i<d.length;i+=4){
-    const gray=.299*d[i]+.587*d[i+1]+.114*d[i+2];
-    const value=gray>215?255:gray<95?0:Math.round((gray-95)*2.125);
-    d[i]=d[i+1]=d[i+2]=value;
-   }
-   ctx.putImageData(pixels,0,0);URL.revokeObjectURL(url);resolve(canvas);
-  };
-  img.onerror=()=>{URL.revokeObjectURL(url);reject(new Error('No se pudo leer la imagen'))};
+  img.onload=()=>{URL.revokeObjectURL(url);resolve(img)};
+  img.onerror=()=>{URL.revokeObjectURL(url);reject(new Error('No se pudo abrir la fotografía'))};
   img.src=url;
  });
+}
+function makeCrop(img,box,maxSide=1800){
+ const x=Math.round(img.width*box[0]),y=Math.round(img.height*box[1]);
+ const w=Math.max(1,Math.round(img.width*box[2])),h=Math.max(1,Math.round(img.height*box[3]));
+ const scale=Math.min(3,maxSide/Math.max(w,h));
+ const canvas=document.createElement('canvas');
+ canvas.width=Math.max(1,Math.round(w*scale));canvas.height=Math.max(1,Math.round(h*scale));
+ const ctx=canvas.getContext('2d',{willReadFrequently:true});
+ ctx.imageSmoothingEnabled=true;ctx.imageSmoothingQuality='high';
+ ctx.drawImage(img,x,y,w,h,0,0,canvas.width,canvas.height);
+ return canvas;
+}
+function enhance(source,mode='contrast'){
+ const canvas=document.createElement('canvas');canvas.width=source.width;canvas.height=source.height;
+ const ctx=canvas.getContext('2d',{willReadFrequently:true});ctx.drawImage(source,0,0);
+ const frame=ctx.getImageData(0,0,canvas.width,canvas.height),d=frame.data;
+ const hist=new Uint32Array(256);
+ for(let i=0;i<d.length;i+=4){const g=Math.round(.299*d[i]+.587*d[i+1]+.114*d[i+2]);hist[g]++}
+ const total=d.length/4,loTarget=total*.025,hiTarget=total*.975;let sum=0,lo=0,hi=255;
+ for(let i=0;i<256;i++){sum+=hist[i];if(sum>=loTarget){lo=i;break}}
+ sum=0;for(let i=0;i<256;i++){sum+=hist[i];if(sum>=hiTarget){hi=i;break}}
+ const span=Math.max(32,hi-lo);
+ const gray=new Uint8Array(total);
+ for(let p=0,j=0;p<d.length;p+=4,j++){
+  let g=Math.max(0,Math.min(255,Math.round((.299*d[p]+.587*d[p+1]+.114*d[p+2]-lo)*255/span)));
+  gray[j]=g;
+ }
+ if(mode==='adaptive'){
+  const w=canvas.width,h=canvas.height,integral=new Uint32Array((w+1)*(h+1));
+  for(let y=1;y<=h;y++){
+   let row=0;for(let x=1;x<=w;x++){row+=gray[(y-1)*w+x-1];integral[y*(w+1)+x]=integral[(y-1)*(w+1)+x]+row}
+  }
+  const radius=Math.max(8,Math.round(Math.min(w,h)*.035));
+  for(let y=0;y<h;y++)for(let x=0;x<w;x++){
+   const x1=Math.max(0,x-radius),y1=Math.max(0,y-radius),x2=Math.min(w-1,x+radius),y2=Math.min(h-1,y+radius);
+   const A=integral[y1*(w+1)+x1],B=integral[y1*(w+1)+x2+1],C=integral[(y2+1)*(w+1)+x1],D=integral[(y2+1)*(w+1)+x2+1];
+   const mean=(D-B-C+A)/((x2-x1+1)*(y2-y1+1));
+   const v=gray[y*w+x]<(mean-9)?0:255,j=(y*w+x)*4;
+   d[j]=d[j+1]=d[j+2]=v;d[j+3]=255;
+  }
+ }else{
+  for(let j=0,p=0;j<gray.length;j++,p+=4){
+   const g=gray[j];d[p]=d[p+1]=d[p+2]=Math.max(0,Math.min(255,Math.round((g-128)*1.22+128)));d[p+3]=255;
+  }
+ }
+ ctx.putImageData(frame,0,0);return canvas;
 }
 function tidy(text){return String(text||'').replace(/[|]/g,'I').replace(/[\t ]+/g,' ').replace(/\n{3,}/g,'\n\n').trim()}
 function detectScript(text){
@@ -54,58 +85,67 @@ function detectScript(text){
  if(/[\u3400-\u4DBF\u4E00-\u9FFF]/.test(text))return 'zh-cn';
  return '';
 }
-async function autoLanguage(file,onProgress){
- // Un único pase multiescritura sobre el nombre detecta Hangul, kana y otros alfabetos asiáticos.
- // Si no aparece ninguno, usamos el OCR latino habitual sin ralentizar tres zonas innecesariamente.
- const header=await crop(file,[0,.015,1,.20],2);
+async function recognizeVariants(worker,canvas,onProgress){
+ const variants=[enhance(canvas,'contrast'),enhance(canvas,'adaptive')];
+ const results=[];
+ for(let i=0;i<variants.length;i++){
+  const result=await worker.recognize(variants[i]);
+  results.push({text:tidy(result.data.text),confidence:Number(result.data.confidence)||0});
+  if(onProgress)onProgress(Math.min(96,Math.round((i+1)/variants.length*100)));
+ }
+ return results.sort((a,b)=>b.confidence-a.confidence);
+}
+async function autoLanguage(img,onProgress){
+ const header=makeCrop(img,[.04,.025,.92,.19],1500);
  const worker=await workerFor(SCRIPT_PROBE,onProgress);
- const result=await worker.recognize(header);
+ const result=await worker.recognize(enhance(header,'contrast'));
  const text=tidy(result.data.text),script=detectScript(text);
- if(script)return {language:script,headerText:text,scriptProbe:true};
- return {language:'auto',headerText:'',scriptProbe:true};
+ return {language:script||'auto',headerText:text};
+}
+function bestTitleLine(text){
+ const lines=String(text||'').split(/\n/).map(x=>x.replace(/[|]/g,'I').replace(/\b(?:HP|PS)\s*\d{1,3}\b/ig,' ').replace(/\b\d{1,3}\s*(?:HP|PS)\b/ig,' ').replace(/\s+/g,' ').trim()).filter(Boolean);
+ const noise=/^(pokemon|pok[eé]mon|basic|stage\s*[123]|fase\s*[123]|stufe\s*[123]|hp|ps|weakness|resistance|retreat|debilidad|resistencia|retirada|illustrator|illus\.?|no\.?|n[ºo]\.?|\d+)$/i;
+ return lines.map((line,index)=>{
+  const letters=(line.match(/[\p{L}]/gu)||[]).length,digits=(line.match(/\d/g)||[]).length,words=line.split(/\s+/);
+  let score=letters*3-Math.min(digits,5)*8+Math.min(words.length,3)*2-index*1.5;
+  if(noise.test(line))score-=100;
+  if(words.length>5)score-=25;
+  if(/\b(attack|ability|damage|weakness|resistance|retreat|debilidad|resistencia|ataque|habilidad|stage|basic)\b/i.test(line))score-=24;
+  if(/^[^\p{L}]*$/u.test(line))score-=100;
+  return {line,score,index};
+ }).sort((a,b)=>b.score-a.score||a.index-b.index)[0]?.line||'';
 }
 export async function readCard(file,language,onProgress=()=>{}){
+ const img=await loadImage(file);
  let selected=language==='auto'?'auto':language,probe=null;
- if(selected==='auto'){
-  onProgress(3);
-  probe=await autoLanguage(file,onProgress);
-  selected=probe.language;
- }
+ if(selected==='auto'){onProgress(2);probe=await autoLanguage(img,onProgress);selected=probe.language}
  const worker=await workerFor(LANGS[selected]||LANGS.auto,onProgress);
- const zones={titleTight:[0,.025,1,.145],bottom:[0,.72,1,.275],text:[0,.25,1,.53]};
- const output={};
- for(const [key,box] of Object.entries(zones)){
-  if(key==='titleTight'&&probe?.headerText){output[key]=probe.headerText;continue}
-  const source=await crop(file,box,2);
-  const result=await worker.recognize(source);
-  output[key]=tidy(result.data.text);
- }
- // Segundo OCR sobre la franja del nombre, aislando "Básico", PS y el fondo de la ilustración.
- // Esto evita que el texto de otras zonas contamine el nombre de la carta.
- const nameSource=await crop(file,[.18,.025,.60,.12],3);
- const nameResult=await worker.recognize(nameSource);
- output.nameCandidate=tidy(nameResult.data.text);
- const all=output.nameCandidate+' '+output.titleTight+' '+output.bottom+' '+output.text;
+ const titleCanvas=makeCrop(img,[.035,.025,.93,.19],1800);
+ await worker.setParameters({tessedit_pageseg_mode:'7',preserve_interword_spaces:'1'});
+ const titleResults=await recognizeVariants(worker,titleCanvas,onProgress);
+ const titleTight=titleResults[0]?.text||'';
+ const titleAlternatives=titleResults.map(x=>x.text).filter(Boolean);
+ const nameCandidate=bestTitleLine(titleTight)||bestTitleLine(titleAlternatives[1]||'');
+ await worker.setParameters({tessedit_pageseg_mode:'6'});
+ const numberCanvas=makeCrop(img,[.02,.82,.96,.17],1600);
+ const numberResults=await recognizeVariants(worker,numberCanvas,onProgress);
+ const bottom=numberResults.map(x=>x.text).sort((a,b)=>b.length-a.length)[0]||'';
+ const bodyCanvas=makeCrop(img,[.035,.22,.93,.68],1600);
+ const bodyResults=await recognizeVariants(worker,bodyCanvas,onProgress);
+ const body=bodyResults[0]?.text||'';
  const detectedLanguage=selected==='auto'?'es':selected;
- return {...output,full:all,detectedLanguage,languageWasGuessed:language==='auto'&&selected==='auto',scriptDetected:language==='auto'&&selected!=='auto'};
+ const full=[nameCandidate,titleTight,bottom,body].filter(Boolean).join('\n');
+ return {
+  nameCandidate,titleTight,titleAlternatives,bottom,text:body,full,
+  detectedLanguage,languageWasGuessed:language==='auto'&&selected==='auto',
+  scriptDetected:language==='auto'&&selected!=='auto',
+  confidence:titleResults[0]?.confidence||0
+ };
 }
-const NOISE=/^(pokemon|pok[eé]mon|basic|stage\s*[123]|fase\s*[123]|stufe\s*[123]|hp\s*\d*|ps\s*\d*|weakness|resistance|retreat|debilidad|resistencia|retirada|illustrator|illus\.?|no\.?|n[ºo]\.?|\d+)$/i;
-export function extractName(text){
- const lines=String(text||'').split(/\n/).map(x=>x.replace(/[|]/g,'I').replace(/[^\p{L}\p{N}'’ .\-:]/gu,' ').replace(/\s+/g,' ').trim()).filter(Boolean);
- const ranked=lines.map((line,index)=>{
-  const words=line.split(/\s+/),letters=(line.match(/[\p{L}]/gu)||[]).length,digits=(line.match(/\d/g)||[]).length;
-  let score=letters*2+Math.min(words.length,3)*2-digits*3;
-  if(NOISE.test(line))score-=100;
-  if(words.length>7)score-=20;
-  if(/[.!?]/.test(line))score-=5;
-  if(/\b(attack|ability|damage|weakness|resistance|retreat|debilidad|resistencia|ataque|habilidad)\b/i.test(line))score-=18;
-  return {line,index,score};
- }).filter(x=>x.score>3).sort((a,b)=>b.score-a.score||a.index-b.index);
- return ranked[0]?.line||'';
-}
+export function extractName(text){return bestTitleLine(text)}
 export function extractNumber(text){
- const source=String(text||'').toUpperCase().replace(/[ＯО]/g,'0').replace(/[IL|]/g,'1');
- const patterns=[/\b(\d{1,4}\s*\/\s*\d{1,4})\b/,/\b((?:TG|SVP|SWSH|SM|XY|BW|DP|HGSS|PR|RC|GG|SV)\s*\d{1,4}[A-Z]?)\b/,/\b(\d{1,4}[A-Z]?)\s*\/\s*(\d{1,4})\b/];
+ const source=String(text||'').toUpperCase().replace(/[ＯО]/g,'0').replace(/[IL|]/g,'1').replace(/S(?=\d)/g,'5');
+ const patterns=[/\b((?:TG|SVP|SWSH|SM|XY|BW|DP|HGSS|PR|RC|GG|SV)\s*\d{1,4}[A-Z]?)\b/,/\b(\d{1,4}\s*\/\s*\d{1,4})\b/,/\b(\d{1,4}[A-Z]?)\s*\/\s*(\d{1,4})\b/];
  for(const re of patterns){const m=source.match(re);if(m)return m[0].replace(/\s/g,'')}
  return '';
 }
