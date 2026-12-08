@@ -78,8 +78,9 @@ function cameraCheck(){
   edges[2].push(Math.abs(luminance(data,x0+4,y,W)-luminance(data,x0-4,y,W)));
   edges[3].push(Math.abs(luminance(data,x1-4,y,W)-luminance(data,x1+4,y,W)));
  }
- const quality=edges.map(a=>({ratio:a.filter(v=>v>=16).length/a.length,mean:a.reduce((s,v)=>s+v,0)/a.length}));
- cameraReady=quality.every(q=>q.ratio>=.62&&q.mean>=18);
+ const quality=edges.map(a=>({ratio:a.filter(v=>v>=12).length/a.length,mean:a.reduce((s,v)=>s+v,0)/a.length}));
+ // Umbral más tolerante: acepta bordes con contraste moderado sin exigir una alineación milimétrica.
+ cameraReady=quality.every(q=>q.ratio>=.42&&q.mean>=12);
  $('cameraGuide').classList.toggle('ready',cameraReady);
  $('capture').disabled=!cameraReady;
  $('cameraStatus').textContent=cameraReady
