@@ -3,7 +3,7 @@ import {searchCards,getCardDetails,detailsToFields} from './catalog.js';
 import {loadCollection,saveCollection,exportCollection,importCollection} from './storage.js';
 
 const $=id=>document.getElementById(id);
-let photo=null,collection=loadCollection(),matches=[],cameraStream=null,cameraFrame=0,cameraReady=false;
+let photo=null,collection=loadCollection(),matches=[],cameraStream=null,cameraFrame=0,cameraReady=false,cameraCanvas=null,cameraCtx=null,detectedRect=null,cameraStableFrames=0;
 const fields=['name','set','number','rarity','variant','stage','family','kind','elementType','functionType','hp','weakness','resistance','retreat','illustrator','regulationMark','dexId','abilities','attacks','effect','languageCode'];
 const VARIANT_ORDER=['normal','ex','gx','v','vmax','vstar','radiante','shiny','rainbow','promo','otras'];
 function status(s){$('progress').textContent=s}
@@ -56,50 +56,72 @@ async function startCamera(){
 function stopCamera(){
  if(cameraFrame)cancelAnimationFrame(cameraFrame);cameraFrame=0;
  if(cameraStream)cameraStream.getTracks().forEach(t=>t.stop());
- cameraStream=null;cameraReady=false;$('cameraVideo').srcObject=null;$('cameraPanel').hidden=true;
+ cameraStream=null;cameraReady=false;cameraStableFrames=0;detectedRect=null;cameraCanvas=null;cameraCtx=null;$('cameraVideo').srcObject=null;$('cameraPanel').hidden=true;
 }
 function luminance(data,x,y,w){const i=(Math.round(y)*w+Math.round(x))*4;return .299*data[i]+.587*data[i+1]+.114*data[i+2]}
 function cameraCheck(){
  const video=$('cameraVideo');
  if(!cameraStream||video.readyState<2||!video.videoWidth||!video.videoHeight){cameraFrame=requestAnimationFrame(cameraCheck);return}
- const W=240,H=320,canvas=document.createElement('canvas');canvas.width=W;canvas.height=H;
- const ctx=canvas.getContext('2d',{willReadFrequently:true});
+ const W=240,H=320;
+ if(!cameraCanvas){cameraCanvas=document.createElement('canvas');cameraCanvas.width=W;cameraCanvas.height=H;cameraCtx=cameraCanvas.getContext('2d',{willReadFrequently:true})}
  const targetAspect=W/H,vw=video.videoWidth,vh=video.videoHeight;
  let sx=0,sy=0,sw=vw,sh=vh;
  if(vw/vh>targetAspect){sw=vh*targetAspect;sx=(vw-sw)/2}else{sh=vw/targetAspect;sy=(vh-sh)/2}
- ctx.drawImage(video,sx,sy,sw,sh,0,0,W,H);
- const data=ctx.getImageData(0,0,W,H).data;
- // Coincide con la guía CSS: 67,5% del ancho, proporción 63:88 y centro vertical al 46%.
- const x0=39,x1=201,y0=34,y1=260,edges=[[],[],[],[]];
- for(let i=0;i<48;i++){
-  const t=.12+.76*(i/47),x=Math.round(x0+(x1-x0)*t),y=Math.round(y0+(y1-y0)*t);
-  edges[0].push(Math.abs(luminance(data,x,y0+4,W)-luminance(data,x,y0-4,W)));
-  edges[1].push(Math.abs(luminance(data,x,y1-4,W)-luminance(data,x,y1+4,W)));
-  edges[2].push(Math.abs(luminance(data,x0+4,y,W)-luminance(data,x0-4,y,W)));
-  edges[3].push(Math.abs(luminance(data,x1-4,y,W)-luminance(data,x1+4,y,W)));
+ cameraCtx.drawImage(video,sx,sy,sw,sh,0,0,W,H);
+ const data=cameraCtx.getImageData(0,0,W,H).data;
+ // Busca cada borde en una pequeña ventana alrededor de la guía: no depende de
+ // que la carta coincida píxel a píxel con cuatro coordenadas fijas.
+ const x0=39,x1=201,y0=34,y1=260;
+ const findEdge=(axis,base,from,to)=>{
+  let best={offset:0,mean:0,ratio:0};
+  for(let offset=-10;offset<=10;offset++){
+   const vals=[];
+   for(let i=0;i<42;i++){
+    const t=.10+.80*i/41;
+    const x=axis==='horizontal'?Math.round(from+(to-from)*t):base+offset;
+    const y=axis==='horizontal'?base+offset:Math.round(from+(to-from)*t);
+    const v=axis==='horizontal'
+     ?Math.abs(luminance(data,x,y+4,W)-luminance(data,x,y-4,W))
+     :Math.abs(luminance(data,x+4,y,W)-luminance(data,x-4,y,W));
+    vals.push(v);
+   }
+   const mean=vals.reduce((s,v)=>s+v,0)/vals.length,ratio=vals.filter(v=>v>=12).length/vals.length;
+   const score=mean*(.55+.45*ratio);
+   if(score>best.mean*(.55+.45*best.ratio))best={offset,mean,ratio};
+  }
+  return best;
+ };
+ const top=findEdge('horizontal',y0,x0,x1),bottom=findEdge('horizontal',y1,x0,x1);
+ const left=findEdge('vertical',x0,y0,y1),right=findEdge('vertical',x1,y0,y1);
+ const edges=[top,bottom,left,right];
+ const good=edges.every(e=>e.mean>=11&&e.ratio>=.30)
+  &&(x1+right.offset)>(x0+left.offset+100)
+  &&(y1+bottom.offset)>(y0+top.offset+150);
+ if(good){
+  detectedRect={x:x0+left.offset,y:y0+top.offset,w:(x1+right.offset)-(x0+left.offset),h:(y1+bottom.offset)-(y0+top.offset)};
+  cameraStableFrames=Math.min(5,cameraStableFrames+1);
+ }else{
+  cameraStableFrames=0;detectedRect=null;
  }
- const quality=edges.map(a=>({ratio:a.filter(v=>v>=12).length/a.length,mean:a.reduce((s,v)=>s+v,0)/a.length}));
- // Umbral más tolerante: acepta bordes con contraste moderado sin exigir una alineación milimétrica.
- cameraReady=quality.every(q=>q.ratio>=.42&&q.mean>=12);
+ cameraReady=cameraStableFrames>=3;
  $('cameraGuide').classList.toggle('ready',cameraReady);
  $('capture').disabled=!cameraReady;
  $('cameraStatus').textContent=cameraReady
-  ?'Los cuatro bordes están detectados. La foto se tomará exactamente dentro del marco.'
-  :'Alinea los cuatro bordes con el marco. Usa un fondo que contraste y evita reflejos fuertes.';
+  ?'Carta detectada y estable. Ya puedes hacer la foto.'
+  :'Buscando los cuatro bordes… centra la carta completa y usa un fondo que contraste.';
  cameraFrame=requestAnimationFrame(cameraCheck);
 }
 $('startCamera').addEventListener('click',startCamera);
 $('closeCamera').addEventListener('click',stopCamera);
 $('capture').addEventListener('click',()=>{
- if(!cameraReady||!cameraStream)return;
+ if(!cameraReady||!cameraStream||!detectedRect)return;
  const video=$('cameraVideo'),canvas=document.createElement('canvas'),ctx=canvas.getContext('2d');
  const W=240,H=320,targetAspect=W/H,vw=video.videoWidth,vh=video.videoHeight;
  let sx=0,sy=0,sw=vw,sh=vh;
  if(vw/vh>targetAspect){sw=vh*targetAspect;sx=(vw-sw)/2}else{sh=vw/targetAspect;sy=(vh-sh)/2}
- const rx=39/W,ry=34/H,rw=(201-39)/W,rh=(260-34)/H;
+ const r=detectedRect,rx=r.x/W,ry=r.y/H,rw=r.w/W,rh=r.h/H;
  const cropX=sx+sw*rx,cropY=sy+sh*ry,cropW=sw*rw,cropH=sh*rh;
- // Se conserva la resolución real del sensor; no se amplía una imagen pequeña artificialmente.
- const scale=Math.min(1,1800/cropW);
+ const scale=Math.min(1,2200/Math.max(cropW,cropH));
  canvas.width=Math.max(1,Math.round(cropW*scale));canvas.height=Math.max(1,Math.round(cropH*scale));
  ctx.imageSmoothingEnabled=true;ctx.imageSmoothingQuality='high';
  ctx.drawImage(video,cropX,cropY,cropW,cropH,0,0,canvas.width,canvas.height);
