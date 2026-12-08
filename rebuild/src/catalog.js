@@ -18,15 +18,25 @@ function editSimilarity(a,b){
  for(let i=1;i<=a.length;i++){const cur=[i];for(let j=1;j<=b.length;j++)cur[j]=Math.min(cur[j-1]+1,prev[j]+1,prev[j-1]+(a[i-1]===b[j-1]?0:1));prev=cur}
  return Math.max(0,1-prev[b.length]/Math.max(a.length,b.length));
 }
+function roughOverlap(a,b){
+ const grams=s=>{const out=new Set();for(let i=0;i<s.length-1;i++)out.add(s.slice(i,i+2));return out};
+ const aa=grams(a),bb=grams(b);if(!aa.size||!bb.size)return 0;
+ let common=0;for(const x of aa)if(bb.has(x))common++;
+ return 2*common/(aa.size+bb.size);
+}
 function scoreName(card,query){
  const q=clean(query);if(!q)return 0;
  const names=[card.name,card.englishName,card.subtitle,card.englishSubtitle].filter(Boolean).map(clean);
  let best=0;
  for(const n of names){
-  if(n===q)best=Math.max(best,1000);
-  else if(n.startsWith(q)||q.startsWith(n))best=Math.max(best,760+Math.round(editSimilarity(q,n)*100));
-  else if(n.includes(q)||q.includes(n))best=Math.max(best,650+Math.round(editSimilarity(q,n)*80));
-  else best=Math.max(best,Math.round(editSimilarity(q,n)*600));
+  if(!n)continue;
+  if(n===q){best=Math.max(best,1000);continue}
+  if(n.startsWith(q)||q.startsWith(n)){best=Math.max(best,760+Math.round(Math.min(q.length,n.length)/Math.max(q.length,n.length)*100));continue}
+  if(n.includes(q)||q.includes(n)){best=Math.max(best,650+Math.round(Math.min(q.length,n.length)/Math.max(q.length,n.length)*80));continue}
+  if(Math.abs(n.length-q.length)>Math.max(4,Math.floor(Math.max(n.length,q.length)*.4)))continue;
+  const overlap=roughOverlap(q,n);
+  if(q[0]===n[0])best=Math.max(best,Math.round(editSimilarity(q,n)*600));
+  else if(overlap>=.32)best=Math.max(best,Math.round(overlap*480));
  }
  return best;
 }
@@ -87,7 +97,7 @@ async function tcgList(lang,name){
 }
 function queryList(name,ocr){
  return [...new Set([name,ocr?.nameCandidate,...(ocr?.titleAlternatives||[]).map(x=>String(x||'').split('\n')[0])]
-  .map(x=>String(x||'').trim()).filter(x=>clean(x).length>=3))].slice(0,5);
+  .map(x=>String(x||'').trim()).filter(x=>clean(x).length>=3))].slice(0,3);
 }
 function catalogOrder(language){
  if(language==='auto'||!language)return ['english','japanese','korean','spanish'];
