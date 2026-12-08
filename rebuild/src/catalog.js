@@ -109,10 +109,10 @@ async function searchCorpus(queries,language){
  return scored.sort((a,b)=>b.__nameScore-a.__nameScore).slice(0,60);
 }
 async function searchTcg(queries,language){
- const preferred=language==='auto'?['en','es','ja','ko','fr','de','it','pt','zh-cn','zh-tw','th','id']:[...new Set([language,'en','es','ja','ko'])];
+ const preferred=language==='auto'?['en','es','ja','ko']:[...new Set([language,'en','es','ja','ko'])];
  const langs=preferred.filter(l=>['en','es','ja','ko','fr','de','it','pt','zh-cn','zh-tw','th','id'].includes(l));
  const out=[];
- for(const q of queries){
+ for(const q of queries.slice(0,3)){
   const batches=await Promise.all(langs.map(l=>tcgList(l,q)));
   out.push(...batches.flat());
  }
