@@ -103,7 +103,7 @@ async function autoLanguage(img,onProgress){
  return {language:script||'auto',headerText:text};
 }
 function bestTitleLine(text){
- const lines=String(text||'').split(/\n/).map(x=>x.replace(/[|]/g,'I').replace(/\b(?:HP|PS)\s*\d{1,3}\b/ig,' ').replace(/\b\d{1,3}\s*(?:HP|PS)\b/ig,' ').replace(/\s+/g,' ').trim()).filter(Boolean);
+ const lines=String(text||'').split(/\n/).map(x=>x.replace(/[|]/g,'I').replace(/\b(?:HP|PS)\s*\d{1,3}\b/ig,' ').replace(/\b\d{1,3}\s*(?:HP|PS)\b/ig,' ').replace(/\s+\d{2,3}$/,' ').replace(/^(?:basic|básico|basico|stage\s*[12]|fase\s*[12])\s+/i,'').replace(/\s+/g,' ').trim()).filter(Boolean);
  const noise=/^(pokemon|pok[eé]mon|basic|stage\s*[123]|fase\s*[123]|stufe\s*[123]|hp|ps|weakness|resistance|retreat|debilidad|resistencia|retirada|illustrator|illus\.?|no\.?|n[ºo]\.?|\d+)$/i;
  return lines.map((line,index)=>{
   const letters=(line.match(/[\p{L}]/gu)||[]).length,digits=(line.match(/\d/g)||[]).length,words=line.split(/\s+/);
