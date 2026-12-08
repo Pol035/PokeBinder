@@ -127,7 +127,7 @@ function scoreRows(items,queries,number){
 function mergeRows(rows){
  const merged=new Map();
  for(const card of rows){const key=mergeKey(card),old=merged.get(key);
-  if(!old||(!old.image&&card.image)||card.__provider==='cardcorpus')merged.set(key,{...old,...card,__nameScore:Math.max(old?.__nameScore||0,card.__nameScore||0),__numberMatch:!!(old?.__numberMatch||card.__numberMatch)});
+  if(!old||(!old.image&&card.image)||(card.__nameScore||0)>(old.__nameScore||0)||(!old.attacks?.length&&card.attacks?.length))merged.set(key,{...old,...card,__nameScore:Math.max(old?.__nameScore||0,card.__nameScore||0),__numberMatch:!!(old?.__numberMatch||card.__numberMatch)});
  }
  return [...merged.values()].sort((a,b)=>(b.__nameScore||0)-(a.__nameScore||0)||Number(b.__numberMatch)-Number(a.__numberMatch)).slice(0,60);
 }
@@ -138,8 +138,11 @@ async function searchCorpus(queries,language,detectedLanguage,number,onPartial){
  // En automático se recorren los 16 catálogos; los resultados iniciales se muestran mientras llegan.
  if(language==='auto'||scored.length<4){
   const remaining=CATALOGS.filter(catalog=>!priority.includes(catalog));
-  for(let i=0;i<remaining.length;i+=4){
-   const more=await Promise.all(remaining.slice(i,i+4).map(corpusList));
+  const batches=[];for(let i=0;i<remaining.length;i+=4)batches.push(remaining.slice(i,i+4));
+  // Los idiomas secundarios se descargan en grupos concurrentes para evitar
+  // bloquear la búsqueda mientras se recorren los 16 catálogos.
+  for(const batch of batches){
+   const more=await Promise.all(batch.map(corpusList));
    rows.push(...more.flat());scored=scoreRows(rows,queries,number);
    if(onPartial)onPartial(scored);
   }
@@ -159,8 +162,10 @@ async function searchTcg(queries,language,detectedLanguage){
 function mergeKey(c){
  const set=String(c.set?.id||c.set?.name||c.set||'').toLowerCase();
  const num=String(c.localId||c.number?.printed||c.number||'').toLowerCase();
- const lang=String(c.__lang||c.language||c.__catalog||'').toLowerCase();
- return [clean(c.name||c.englishName),set,num,lang].join('|');
+ // La misma carta en distintos idiomas comparte set+número; se conserva
+ // la mejor ficha disponible en lugar de llenar la lista con duplicados.
+ const canonical=clean(c.englishName||c.name);
+ return [canonical,set,num].join('|');
 }
 export async function searchCards(name,language='es',number='',ocr=null,onPartial=null){
  const queries=queryList(name,ocr),normalizedNumber=String(number||'').trim();
