@@ -62,7 +62,16 @@ async function corpusList(catalog){
 async function corpusSet(setId){return json(CORPUS+'sets/'+setId+'.json',setCache,30*60*1000)}
 async function corpusText(setId){return json(CORPUS+'text/'+setId+'.json',textCache,30*60*1000)}
 function imageFromCorpus(id){return id?'https://img.cardcorpus.com/s1/480/'+encodeURIComponent(id)+'.avif':''}
-function corpusCategory(card,text){return String(text?.kind||card.cardType||'').toLowerCase()}
+function canonicalCategory(...values){
+ const s=values.filter(Boolean).join(' ').normalize('NFD').replace(/[\\u0300-\\u036f]/g,'').toLowerCase();
+ if(/pokemon|pokémon/.test(s))return 'Pokemon';
+ if(/trainer|entrenador|supporter|partidario|stadium|estadio|item|objeto|tool|herramienta/.test(s))return 'Trainer';
+ if(/energy|energia/.test(s))return 'Energy';
+ return '';
+}
+function corpusCategory(card,text){
+ return canonicalCategory(text?.kind,text?.category,text?.supertype,card.kind,card.category,card.cardType,card.supertype,card.class);
+}
 function normalizeCorpus(card,setData,game,catalog){
  const t=game?.text||{},setName=setData?.name||card.set||'';
  const imageId=card.picture?.front?.image||card.variants?.find(v=>v.id===card.defaultVariant)?.picture?.front?.image||'';
