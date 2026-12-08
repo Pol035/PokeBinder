@@ -167,27 +167,33 @@ function hashSimilarity(a,b){
  let intersection=0;for(let i=0;i<a.hist.length;i++)intersection+=Math.min(a.hist[i],b.hist[i]);
  return .72*hash+.28*(intersection/3);
 }
-function cardEvidenceScore(card,ocr){
- const text=String(ocr?.full||[ocr?.titleTight,ocr?.bottom,ocr?.text].join(' ')).toLocaleLowerCase();
- let score=0;
+function cardTypeScore(card,ocr){
+ const text=String(ocr?.bodyText||ocr?.full||'').toLocaleLowerCase();
  const category=String(card.category||'').toLowerCase();
- if(category==='pokemon'&&/pokemon|pokémon|hp|ps\s*\d|weakness|debilidad|resistance|resistencia/.test(text))score+=12;
- if(category==='trainer'&&/trainer|entrenador|supporter|partidario|item|objeto|stadium|estadio/.test(text))score+=24;
- if(category==='energy'&&/energy|energía|energia|basic energy|energía básica/.test(text))score+=24;
- const typeMap={
-  Fire:/\b(fire|fuego|炎|불꽃)\b/i,Water:/\b(water|agua|水|물)\b/i,
-  Grass:/\b(grass|planta|hierba|草|풀)\b/i,Lightning:/\b(lightning|eléctrico|electric|rayo|雷|번개)\b/i,
-  Psychic:/\b(psychic|psíquico|psiquico|超|에스퍼)\b/i,Fighting:/\b(fighting|lucha|闘|격투)\b/i,
-  Darkness:/\b(darkness|oscuridad|dark|悪|악)\b/i,Metal:/\b(metal|acero|鋼|강철)\b/i,
-  Dragon:/\b(dragon|dragón|龍|드래곤)\b/i,Fairy:/\b(fairy|hada|妖|페어리)\b/i
- };
- const types=Array.isArray(card.types)?card.types:[];
- for(const type of types){const re=typeMap[type];if(re&&re.test(text)){score+=26;break}}
- const candidateWords=[...(card.attacks||[]).map(a=>a.name),...(card.abilities||[]).map(a=>a.name)].join(' ').toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(w=>w.length>3);
- const ocrWords=new Set(text.split(/[^\p{L}\p{N}]+/u).filter(w=>w.length>3));
- const overlap=new Set(candidateWords.filter(w=>ocrWords.has(w))).size;
- score+=Math.min(24,overlap*8);
- return score;
+ if(!text)return 0;
+ const trainer=/\\b(trainer|entrenador|supporter|partidario|item|objeto|stadium|estadio|tool|herramienta)\\b/i.test(text);
+ const energy=/\\b(energy|energía|energia)\\b/i.test(text);
+ const pokemon=/\\b(pokemon|pokémon)\\b/i.test(text)||/\\b(hp|ps)\\s*\\d{2,3}\\b/i.test(text);
+ if(category==='trainer')return trainer?3:0;
+ if(category==='energy')return energy?3:0;
+ if(category==='pokemon')return pokemon?3:0;
+ return 0;
+}
+function attackEvidenceScore(card,ocr){
+ const text=String(ocr?.bodyText||'').toLocaleLowerCase();
+ if(!text)return 0;
+ const labels=[...(card.attacks||[]).map(a=>a.name),...(card.abilities||[]).map(a=>a.name)]
+  .filter(Boolean).map(x=>String(x).toLocaleLowerCase().trim()).filter(x=>x.length>=4);
+ let score=0;
+ for(const label of labels){
+  if(text.includes(label))score+=10;
+  else{
+   const words=label.split(/[^\\p{L}\\p{N}]+/u).filter(w=>w.length>=4);
+   const hits=words.filter(w=>text.includes(w)).length;
+   if(words.length&&hits/words.length>=.6)score+=3;
+  }
+ }
+ return Math.min(30,score);
 }
 async function lookup(name=value('name'),lang=$('language').value,number=value('number'),ocr=null){
  if((!name||name.length<2)&&!number){status('No he podido leer un nombre ni un número claros. Escríbelos manualmente y vuelve a buscar.');return}
@@ -201,12 +207,19 @@ async function lookup(name=value('name'),lang=$('language').value,number=value('
  const ranked=await Promise.all(detailed.map(async c=>{
   let visual=0;const url=imageUrl(c);
   if(photoHash&&url){const h=await imageHash(url,true);visual=Math.round(hashSimilarity(photoHash,h)*100)}
-  const evidence=cardEvidenceScore(c,ocr);
-  return {...c,__visual:visual,__score:c.__baseScore+evidence+visual*.85};
+  const typeScore=cardTypeScore(c,ocr);
+  const attackScore=attackEvidenceScore(c,ocr);
+  return {...c,__visual:visual,__typeScore:typeScore,__attackScore:attackScore};
  }));
- matches=ranked.sort((a,b)=>b.__score-a.__score).slice(0,12);
+ // Orden estrictamente jerárquico: nombre > tipo > imagen > ataques.
+ matches=ranked.sort((a,b)=>
+  (b.__nameScore||0)-(a.__nameScore||0)||
+  (b.__typeScore||0)-(a.__typeScore||0)||
+  (b.__visual||0)-(a.__visual||0)||
+  (b.__attackScore||0)-(a.__attackScore||0)
+ ).slice(0,12);
  renderMatches();
- status(matches.length?'He encontrado '+matches.length+' candidatas, ordenadas por nombre, número, tipo, ataques y parecido visual. Comprueba la primera y las siguientes.':'No hay coincidencias suficientes. Corrige el nombre o prueba otra foto.');
+ status(matches.length?'He encontrado '+matches.length+' candidatas, ordenadas por nombre, tipo, imagen y ataques, en ese orden. Comprueba la primera y las siguientes.':'No hay coincidencias suficientes. Corrige el nombre o prueba otra foto.');
 }
 $('matches').addEventListener('click',async e=>{const btn=e.target.closest('[data-index]');if(!btn)return;const card=matches[Number(btn.dataset.index)];btn.disabled=true;btn.textContent='Cargando…';try{const detail=await getCardDetails(card);fill(detailsToFields(detail));$('language').value=detail.__lang||$('language').value;previewPosition();status('Ficha completada desde el catálogo. Comprueba los campos antes de guardar.')}catch(e){status('No se pudieron cargar todos los detalles; puedes completar la ficha manualmente.')}finally{btn.disabled=false;btn.textContent='Usar esta carta'}});
 function renderMatches(){$('matches').innerHTML=matches.length?matches.map((c,i)=>{const img=imageUrl(c);return '<article class="match">'+(img?'<img loading="lazy" src="'+safe(img)+'" alt="Imagen de '+safe(c.name)+'" onerror="this.style.display=&#39;none&#39;">':'')+'<strong>'+safe(c.name)+'</strong><small>Expansión: '+safe(c.set?.name||'Sin dato')+'<br>Número: '+safe(c.localId||'Sin dato')+'<br>Idioma: '+safe(c.__lang)+'<br>Similitud visual aprox.: '+(c.__visual?c.__visual+'%':'sin comparar')+'</small><button data-index="'+i+'">Usar esta carta</button></article>'}).join(''):'<p class="hint">No hay resultados todavía. Corrige el nombre o selecciona otro idioma.</p>'}
