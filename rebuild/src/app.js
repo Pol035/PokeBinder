@@ -110,7 +110,7 @@ $('recognize').addEventListener('click',async()=>{
   status('Mejorando la imagen y leyendo el nombre…');
   const lang=$('language').value,ocr=await readCard(photo,lang,p=>status('Leyendo texto de la carta… '+p+'%'));
   // Solo se extrae el nombre de la franja superior; nunca se elige una frase de los ataques como nombre.
-  const name=extractName(ocr.nameCandidate||ocr.titleTight);
+  const name=extractName([ocr.nameCandidate,ocr.titleTight,...(ocr.titleAlternatives||[])].filter(Boolean).join('\n'));
   const number=extractNumber(ocr.bottom);
   $('name').value=name;$('number').value=number;
   $('abilities').value='';$('attacks').value='';$('effect').value='';
@@ -202,14 +202,29 @@ function attackEvidenceScore(card,ocr){
  }
  return Math.min(30,score);
 }
+function withTimeout(promise,ms){return Promise.race([promise,new Promise(resolve=>setTimeout(()=>resolve(null),ms))]);}
 async function lookup(name=value('name'),lang=$('language').value,number=value('number'),ocr=null){
  const hasAlternativeTitle=(ocr?.titleAlternatives||[]).some(t=>String(t||'').trim().length>=3);
  if((!name||name.length<2)&&!number&&!hasAlternativeTitle){status('No he podido leer un nombre ni un número claros. Prueba otra foto o escribe el nombre para buscarlo.');return}
- status('Buscando por nombre en CardCorpus (16 idiomas) y TCGdex…');
- let candidates=await searchCards(name,lang==='auto'?'auto':lang,number,ocr);
- // Carga detalles de un grupo corto para comparar tipo, elemento y nombres de ataques.
- const top=candidates.slice(0,18);
- const detailed=await Promise.all(top.map(async c=>{const d=await getCardDetails(c);return {...c,...d,__baseScore:c.__score||0}}));
+ matches=[];renderMatches();
+ status('Buscando primero en los catálogos principales…');
+ const onPartial=list=>{
+  matches=list.slice(0,12);
+  renderMatches();
+  if(matches.length)status('Ya hay '+matches.length+' coincidencias preliminares. Mostrando imágenes mientras termina la búsqueda…');
+ };
+ let candidates=await searchCards(name,lang==='auto'?'auto':lang,number,ocr,onPartial);
+ if(!candidates.length){
+  matches=[];renderMatches();
+  status('No se encontraron coincidencias. Comprueba el nombre o el número y vuelve a intentarlo.');
+  return;
+ }
+ matches=candidates.slice(0,12);renderMatches();
+ status('Encontradas '+matches.length+' coincidencias. Comprobando detalles y orden…');
+ const detailed=await Promise.all(matches.map(async c=>{
+  try{const d=await withTimeout(getCardDetails(c),7000);return {...c,...(d||{}),__baseScore:c.__nameScore||0}}
+  catch(e){console.warn('No se pudieron ampliar los detalles de',c.name,e);return c}
+ }));
  let photoHash=null;
  if(photo)photoHash=await imageHash(photo,false);
  const ranked=await Promise.all(detailed.map(async c=>{
@@ -219,7 +234,6 @@ async function lookup(name=value('name'),lang=$('language').value,number=value('
   const attackScore=attackEvidenceScore(c,ocr);
   return {...c,__visual:visual,__typeScore:typeScore,__attackScore:attackScore};
  }));
- // Orden estrictamente jerárquico: nombre > tipo > imagen > ataques.
  matches=ranked.sort((a,b)=>
   (b.__nameScore||0)-(a.__nameScore||0)||
   (b.__typeScore||0)-(a.__typeScore||0)||
@@ -227,10 +241,11 @@ async function lookup(name=value('name'),lang=$('language').value,number=value('
   (b.__attackScore||0)-(a.__attackScore||0)
  ).slice(0,12);
  renderMatches();
- status(matches.length?'He encontrado '+matches.length+' candidatas, ordenadas por nombre, tipo, imagen y ataques, en ese orden. Comprueba la primera y las siguientes.':'No hay coincidencias suficientes. Corrige el nombre o prueba otra foto.');
+ status('Búsqueda terminada: '+matches.length+' coincidencias. Comprueba las imágenes, expansión y número.');
 }
 $('matches').addEventListener('click',async e=>{const btn=e.target.closest('[data-index]');if(!btn)return;const card=matches[Number(btn.dataset.index)];btn.disabled=true;btn.textContent='Cargando…';try{const detail=await getCardDetails(card);fill(detailsToFields(detail));$('language').value=detail.__lang||$('language').value;previewPosition();status('Ficha completada desde el catálogo. Comprueba los campos antes de guardar.')}catch(e){status('No se pudieron cargar todos los detalles; puedes completar la ficha manualmente.')}finally{btn.disabled=false;btn.textContent='Usar esta carta'}});
-function renderMatches(){$('matches').innerHTML=matches.length?matches.map((c,i)=>{const img=imageUrl(c);return '<article class="match">'+(img?'<img loading="lazy" src="'+safe(img)+'" alt="Imagen de '+safe(c.name)+'" onerror="this.alt=&#39;Imagen no disponible&#39;;this.classList.add(&#39;image-error&#39;)">':'')+'<strong>'+safe(c.name)+'</strong><small>Expansión: '+safe(c.set?.name||'Sin dato')+'<br>Número: '+safe(c.localId||'Sin dato')+'<br>Idioma: '+safe(c.__lang||c.__catalog||'Sin dato')+'<br>Fuente: '+(c.__provider==='cardcorpus'?'CardCorpus':'TCGdex')+'<br>Similitud visual aprox.: '+(c.__visual?c.__visual+'%':'sin comparar')+'</small><button data-index="'+i+'">Usar esta carta</button></article>'}).join(''):'<p class="hint">No hay resultados todavía. Corrige el nombre o selecciona otro idioma.</p>'}
+function renderMatches(){$('matches').innerHTML=matches.length?matches.map((c,i)=>{const img=imageUrl(c);return '<article class="match">'+(img?'<img loading="lazy" decoding="async" src="'+safe(img)+'" alt="Imagen de '+safe(c.name)+'">':'<div class="match-image-fallback">Este catálogo no ofrece imagen para esta coincidencia</div>')+'<strong>'+safe(c.name)+'</strong><small>Expansión: '+safe(c.set?.name||c.set?.id||c.set||'Sin dato')+'<br>Número: '+safe(c.localId||c.number?.printed||'Sin dato')+'<br>Idioma: '+safe(c.__lang||c.__catalog||'Sin dato')+'<br>Fuente: '+(c.__provider==='cardcorpus'?'CardCorpus':'TCGdex')+'<br>Similitud visual aprox.: '+(c.__visual?c.__visual+'%':'sin comparar')+'</small><button data-index="'+i+'">Usar esta carta</button></article>'}).join(''):'<p class="hint">Todavía no hay resultados. Si la búsqueda sigue en curso, aparecerán aquí al llegar.</p>';
+ $('matches').querySelectorAll('.match img').forEach(img=>img.addEventListener('error',()=>{const fallback=document.createElement('div');fallback.className='match-image-fallback';fallback.textContent='No se pudo cargar la imagen de esta carta';img.replaceWith(fallback)},{once:true}));}
 function compressPhoto(file){return new Promise(resolve=>{if(!file){resolve('');return}const img=new Image(),url=URL.createObjectURL(file);img.onload=()=>{const scale=Math.min(1,500/Math.max(img.width,img.height)),canvas=document.createElement('canvas');canvas.width=Math.round(img.width*scale);canvas.height=Math.round(img.height*scale);canvas.getContext('2d').drawImage(img,0,0,canvas.width,canvas.height);URL.revokeObjectURL(url);resolve(canvas.toDataURL('image/jpeg',.72))};img.onerror=()=>{URL.revokeObjectURL(url);resolve('')};img.src=url})}
 $('suggestPosition').addEventListener('click',previewPosition);
 $('save').addEventListener('click',async()=>{
