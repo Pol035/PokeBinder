@@ -24,28 +24,17 @@ function editSimilarity(a,b){
  }
  return Math.max(0,1-prev[b.length]/Math.max(a.length,b.length));
 }
-function scoreCard(card,name,number){
+function scoreCard(card,name){
  const wanted=clean(name),actual=clean(card.name);
- let score=0;
- if(wanted&&actual===wanted)score+=160;
- else if(wanted){
-  const sim=editSimilarity(wanted,actual);
-  if(actual.startsWith(wanted)||wanted.startsWith(actual))score+=Math.round(75+sim*35);
-  else if(actual.includes(wanted)||wanted.includes(actual))score+=65;
-  else score+=Math.round(sim*115);
-  const a=new Set(wanted.match(/[\p{L}\p{N}]{2,}/gu)||[]);
-  const b=new Set(actual.match(/[\p{L}\p{N}]{2,}/gu)||[]);
-  const overlap=[...a].filter(x=>b.has(x)).length;
-  if(overlap)score+=Math.min(25,overlap*12);
- }
- const a=numberKey(number),b=numberKey(card.localId);
- if(a&&b){
-  if(a===b)score+=210;
-  else if(a.split('/')[0]===b)score+=115;
-  else if(a.replace(/\/\d+$/,'')===b)score+=70;
- }
- if(card.image)score+=3;
- return score;
+ if(!wanted||!actual)return 0;
+ if(actual===wanted)return 1000;
+ if(actual.startsWith(wanted)||wanted.startsWith(actual))return 760+Math.round(editSimilarity(wanted,actual)*100);
+ if(actual.includes(wanted)||wanted.includes(actual))return 650+Math.round(editSimilarity(wanted,actual)*80);
+ const sim=editSimilarity(wanted,actual);
+ const a=new Set(wanted.match(/[\\p{L}\\p{N}]{2,}/gu)||[]);
+ const b=new Set(actual.match(/[\\p{L}\\p{N}]{2,}/gu)||[]);
+ const overlap=[...a].filter(x=>b.has(x)).length;
+ return Math.round(sim*500+overlap*15);
 }
 const listCache=new Map();
 async function fetchCardList(lang,field,value){
@@ -61,23 +50,22 @@ async function fetchCardList(lang,field,value){
  }catch(e){console.warn('Catalog search failed',lang,field,e);return []}
 }
 export async function searchCards(name,language='es',number='',ocr=null){
- const query=String(name||'').trim(),nums=numberCandidates(number);
- const rawQueries=[query,ocr?.nameCandidate,ocr?.titleTight,...(ocr?.titleAlternatives||[])];
- const nameQueries=[...new Set(rawQueries.map(x=>String(x||'').trim()).filter(x=>x.length>=3))].slice(0,4);
- if(!nameQueries.length&&!nums.length)return [];
+ const query=String(name||'').trim();
+ const rawQueries=[query,ocr?.nameCandidate,...(ocr?.titleAlternatives||[]).map(x=>String(x||'').split('\\n')[0])];
+ const nameQueries=[...new Set(rawQueries.map(x=>String(x||'').trim()).filter(x=>clean(x).length>=3))].slice(0,6);
+ if(!nameQueries.length)return [];
+ // El número ya no domina el orden ni rescata coincidencias con nombres equivocados.
  const langs=language==='auto'?AUTO_LANGS:[...new Set([language,'en','es','ja','ko'])];
- const nameTasks=langs.flatMap(lang=>nameQueries.map(q=>fetchCardList(lang,'name',q)));
- const numberTasks=nums.length?AUTO_LANGS.flatMap(lang=>nums.slice(0,2).map(n=>fetchCardList(lang,'localId',n))):[];
- const results=await Promise.all([...nameTasks,...numberTasks]);
- const unique=new Map();
+ const tasks=langs.flatMap(lang=>nameQueries.map(q=>fetchCardList(lang,'name',q)));
+ const results=await Promise.all(tasks),unique=new Map();
  for(const card of results.flat()){
   const key=card.__lang+'|'+(card.id||card.name+'-'+card.localId);
-  const previous=unique.get(key);
-  if(!previous||scoreCard(card,query,number)>scoreCard(previous,query,number))unique.set(key,card);
+  if(!unique.has(key))unique.set(key,card);
  }
  return [...unique.values()]
-  .map(card=>({...card,__score:Math.max(0,...nameQueries.map(q=>scoreCard(card,q,number)),scoreCard(card,query,number))}))
-  .sort((a,b)=>b.__score-a.__score||String(a.name).localeCompare(String(b.name)))
+  .map(card=>({...card,__nameScore:Math.max(0,...nameQueries.map(q=>scoreCard(card,q)))}))
+  .filter(card=>card.__nameScore>=160)
+  .sort((a,b)=>b.__nameScore-a.__nameScore||String(a.name).localeCompare(String(b.name)))
   .slice(0,60);
 }
 export async function getCardDetails(card){
