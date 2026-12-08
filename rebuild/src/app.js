@@ -168,7 +168,7 @@ function hashSimilarity(a,b){
  return .72*hash+.28*(intersection/3);
 }
 function cardTypeScore(card,ocr){
- const text=String(ocr?.bodyText||ocr?.full||'').toLocaleLowerCase();
+ const text=[ocr?.nameCandidate,ocr?.titleTight,ocr?.bodyText,ocr?.bottom].filter(Boolean).join(' ').toLocaleLowerCase();
  const category=String(card.category||'').toLowerCase();
  if(!text)return 0;
  const trainer=/\b(trainer|entrenador|supporter|partidario|item|objeto|stadium|estadio|tool|herramienta)\b/i.test(text);
