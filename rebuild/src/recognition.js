@@ -128,6 +128,19 @@ function cleanOCR(text){return tidy(text).split('\n').filter(line=>{
  const letters=(line.match(/[\p{L}]/gu)||[]).length;
  return letters>=2;
  }).join('\n');}
+function largestTextLine(results){
+ const ignored=/^(?:basic|b[aá]sico|stage\\s*[123]|fase\\s*[123]|hp|ps|pokemon|pok[eé]mon|weakness|resistance|retreat|debilidad|resistencia|retirada|attack|ataque|ability|habilidad|\\d+)$/i;
+ const candidates=(results||[]).flatMap(r=>(r.lines||[]).map(line=>{
+  const text=String(line.text||'').replace(/\\s+/g,' ').trim();
+  const letters=(text.match(/[\\p{L}]/gu)||[]).length;
+  const digits=(text.match(/\\d/g)||[]).length;
+  if(letters<3||ignored.test(text)||digits>letters||text.length>65)return null;
+  return {text,height:line.height,letters};
+ }).filter(Boolean));
+ const unique=new Map();
+ for(const item of candidates){const key=item.text.toLocaleLowerCase();if(!unique.has(key)||unique.get(key).height<item.height)unique.set(key,item)}
+ return [...unique.values()].sort((a,b)=>b.height-a.height);
+}
 function bestOCRText(results){
  return (results||[]).map(r=>r.text||'').sort((a,b)=>{
   const quality=t=>{const letters=(t.match(/[\p{L}]/gu)||[]).length,words=(t.match(/[\p{L}]{3,}/gu)||[]).length;return words*5+letters*.15};
@@ -139,7 +152,7 @@ async function recognizeCrop(worker,canvas,psm,onProgress){
  const variants=[enhance(canvas,'contrast'),enhance(canvas,'adaptive')],results=[];
  for(let i=0;i<variants.length;i++){
   const result=await worker.recognize(variants[i]);
-  results.push({text:cleanOCR(result.data.text),confidence:Number(result.data.confidence)||0});
+  const lines=(result.data.lines||[]).map(line=>({text:tidy(line.text),height:Math.max(0,(line.bbox?.y1||0)-(line.bbox?.y0||0))})).filter(line=>line.text&&line.height>0);\n  results.push({text:cleanOCR(result.data.text),confidence:Number(result.data.confidence)||0,lines});
   if(onProgress)onProgress(Math.min(96,Math.round((i+1)/variants.length*100)));
  }
  return results;
@@ -161,13 +174,19 @@ export async function readCard(file,language,onProgress=()=>{}){
  const bodyCanvas=makeCrop(img,[.045,.22,.91,.60],1800);
  const bodyResults=await recognizeCrop(worker,bodyCanvas,6,onProgress);
  const bodyText=bestOCRText(bodyResults);
+ // La altura real de cada línea OCR decide los dos textos principales:
+ // la línea más alta es el nombre y la siguiente línea grande del cuerpo es el ataque.
+ const sizedLines=largestTextLine([...titleResults,...titleWide,...bodyResults]);
+ const largestName=sizedLines[0]?.text||nameCandidate;
+ const secondLargestAttack=sizedLines.find((line,index)=>index>0 && bodyResults.some(r=>(r.lines||[]).some(l=>tidy(l.text).toLocaleLowerCase()===line.text.toLocaleLowerCase())))?.text||'';
+
  const numberCanvas=makeCrop(img,[.02,.82,.96,.17],1600);
  const numberResults=await recognizeCrop(worker,numberCanvas,6,onProgress);
  const bottom=bestOCRText(numberResults);
  const detectedLanguage=selected==='auto'?'es':selected;
  const full=[nameCandidate,titleTight,bodyText,bottom].filter(Boolean).join('\n');
  return {
-  nameCandidate,titleTight,titleAlternatives,bodyText,bottom,text:bodyText,full,
+  nameCandidate,titleTight,titleAlternatives,largestName,secondLargestAttack,bodyText,bottom,text:bodyText,full,
   detectedLanguage,languageWasGuessed:language==='auto'&&selected==='auto',
   scriptDetected:language==='auto'&&selected!=='auto',
   confidence:Math.max(0,...titleResults.concat(titleWide).map(x=>x.confidence||0))
