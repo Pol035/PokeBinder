@@ -109,11 +109,11 @@ $('recognize').addEventListener('click',async()=>{
  try{
   status('Mejorando la imagen y leyendo el nombre…');
   const lang=$('language').value,ocr=await readCard(photo,lang,p=>status('Leyendo texto de la carta… '+p+'%'));
-  // Solo se extrae el nombre de la franja superior; nunca se elige una frase de los ataques como nombre.
-  const name=extractName([ocr.nameCandidate,ocr.titleTight,...(ocr.titleAlternatives||[])].filter(Boolean).join('\n'));
+  // El nombre se toma del bloque de texto con mayor altura; los ataques, del siguiente bloque grande detectado en el cuerpo.
+  const name=ocr.largestName||extractName([ocr.nameCandidate,ocr.titleTight,...(ocr.titleAlternatives||[])].filter(Boolean).join('\n'));
   const number=extractNumber(ocr.bottom);
   $('name').value=name;$('number').value=number;
-  $('abilities').value='';$('attacks').value='';$('effect').value='';
+  $('abilities').value='';$('attacks').value=ocr.secondLargestAttack||'';$('effect').value='';
   $('languageCode').value=ocr.languageWasGuessed?'':(ocr.detectedLanguage||'');
   if(name)previewPosition();
   status('Nombre leído: '+(name||'no confirmado')+(ocr.confidence?' · confianza OCR '+Math.round(ocr.confidence)+'%':'')+'. Buscando en el catálogo…');
