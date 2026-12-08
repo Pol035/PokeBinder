@@ -31,8 +31,8 @@ function scoreCard(card,name){
  if(actual.startsWith(wanted)||wanted.startsWith(actual))return 760+Math.round(editSimilarity(wanted,actual)*100);
  if(actual.includes(wanted)||wanted.includes(actual))return 650+Math.round(editSimilarity(wanted,actual)*80);
  const sim=editSimilarity(wanted,actual);
- const a=new Set(wanted.match(/[\\p{L}\\p{N}]{2,}/gu)||[]);
- const b=new Set(actual.match(/[\\p{L}\\p{N}]{2,}/gu)||[]);
+ const a=new Set(wanted.match(/[\p{L}\p{N}]{2,}/gu)||[]);
+ const b=new Set(actual.match(/[\p{L}\p{N}]{2,}/gu)||[]);
  const overlap=[...a].filter(x=>b.has(x)).length;
  return Math.round(sim*500+overlap*15);
 }
@@ -51,7 +51,7 @@ async function fetchCardList(lang,field,value){
 }
 export async function searchCards(name,language='es',number='',ocr=null){
  const query=String(name||'').trim();
- const rawQueries=[query,ocr?.nameCandidate,...(ocr?.titleAlternatives||[]).map(x=>String(x||'').split('\\n')[0])];
+ const rawQueries=[query,ocr?.nameCandidate,...(ocr?.titleAlternatives||[]).map(x=>String(x||'').split('\n')[0])];
  const nameQueries=[...new Set(rawQueries.map(x=>String(x||'').trim()).filter(x=>clean(x).length>=3))].slice(0,6);
  if(!nameQueries.length)return [];
  // El número ya no domina el orden ni rescata coincidencias con nombres equivocados.
