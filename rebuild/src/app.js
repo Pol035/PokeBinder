@@ -281,7 +281,7 @@ $('save').addEventListener('click',async()=>{
  const card={id:crypto.randomUUID?.()||String(Date.now()+Math.random()),...Object.fromEntries(fields.map(k=>[k,value(k)])),stageOrder:stageNumber(value('stage')),image,key,addedAt:new Date().toISOString()};
  collection.push(card);const sorted=recalculatePositions();
  if(sorted.length>1080){collection=collection.filter(c=>c.id!==card.id);status('El álbum ya está completo: 1.080 posiciones.');return}
- persist();const pos=card.position,page=Math.floor((pos-1)/9)+1,slot=((pos-1)%9)+1;
+ if(!persist())return;const pos=card.position,page=Math.floor((pos-1)/9)+1,slot=((pos-1)%9)+1;
  $('position').value=pos;status('Carta guardada. Posición '+pos+' · Página '+page+' · Hueco '+slot+'.');
  for(const k of fields)$(k).value='';$('photo').value='';$('preview').style.display='none';photo=null;$('recognize').disabled=true;matches=[];$('matches').innerHTML='<p class="hint">Aquí aparecerán las coincidencias encontradas.</p>';
 });
@@ -303,10 +303,10 @@ function renderCollection(){
  list.innerHTML=sorted.map(c=>'<div class="collection-item">'+(c.image?'<img src="'+safe(c.image)+'" alt="">':'')+'<div class="card-info"><b>'+safe(c.name)+'</b><small>'+safe(c.family||c.name)+' · '+safe(c.variant||'Normal')+' · '+safe(c.set||'Sin expansión')+' · '+safe(c.number||'Sin número')+' · '+safe(c.languageCode||'Idioma sin confirmar')+'</small></div><span class="position-tag">#'+c.position+'</span><button class="secondary" data-remove="'+safe(c.id)+'">Quitar</button></div>').join('');
 }
 $('album').addEventListener('click',e=>{const slot=e.target.closest('[data-position]');if(!slot)return;const pos=Number(slot.dataset.position),card=collection.find(c=>Number(c.position)===pos);if(card){status('Posición '+pos+': '+card.name+' · '+(card.set||'Sin expansión')+' · '+(card.number||'Sin número'));slot.classList.add('active');setTimeout(()=>slot.classList.remove('active'),1500)}else status('La posición '+pos+' está libre.')});
-$('collection').addEventListener('click',e=>{const btn=e.target.closest('[data-remove]');if(!btn)return;const id=btn.dataset.remove;if(confirm('¿Quitar esta carta del álbum?')){collection=collection.filter(c=>String(c.id)!==String(id));persist();status('Carta quitada. Las posiciones se han recalculado.')}});
+$('collection').addEventListener('click',e=>{const btn=e.target.closest('[data-remove]');if(!btn)return;const id=btn.dataset.remove;if(confirm('¿Quitar esta carta del álbum?')){collection=collection.filter(c=>String(c.id)!==String(id));if(persist())status('Carta quitada. Las posiciones se han recalculado.')}});
 $('go').addEventListener('click',()=>{const p=Number(value('jump'));if(!Number.isInteger(p)||p<1||p>1080){status('Escribe una posición entre 1 y 1080.');return}const el=$('album').children[p-1];el.scrollIntoView({behavior:'smooth',block:'center'});el.classList.add('active');setTimeout(()=>el.classList.remove('active'),1800)});
 $('export').addEventListener('click',()=>exportCollection(collection));
-$('import').addEventListener('change',async e=>{const file=e.target.files?.[0];if(!file)return;try{const imported=await importCollection(file);collection=imported.map(c=>({...c,stageOrder:c.stageOrder??stageNumber(c.stage)}));persist();status('Copia importada correctamente.')}catch(err){status('No se pudo importar: '+err.message)}e.target.value=''});
+$('import').addEventListener('change',async e=>{const file=e.target.files?.[0];if(!file)return;try{const imported=await importCollection(file);collection=imported.map(c=>({...c,stageOrder:c.stageOrder??stageNumber(c.stage)}));if(persist())status('Copia importada correctamente.')}catch(err){status('No se pudo importar: '+err.message)}e.target.value=''});
 for(const id of ['name','family','variant','stage'])$(id).addEventListener('input',()=>{if(value('name'))previewPosition()});
 $('name').addEventListener('keydown',e=>{if(e.key==='Enter')lookup()});
 const lookupButton=document.createElement('button');lookupButton.className='secondary';lookupButton.textContent='Buscar por nombre';lookupButton.addEventListener('click',()=>lookup());$('name').parentElement.appendChild(lookupButton);
